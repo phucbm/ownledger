@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.1 (2026-12-12)
+
+Security updates, dev tools only (nothing in the Worker changes):
+
+- `cross-spawn` 7.1.2 and `minimatch` 11.0.12 (pnpm overrides; pulled in by the shadcn CLI).
+- `wrangler` 4.173.1 (its `ws` is 8.23.1); new data repos made by `ownledger init` get `wrangler ^4.173.1`.
+
 ## 2.5.0 (2026-12-12)
 
 Fast dashboard, spend by merchant, gold and silver (plan 007). Data format stays 1; every new field is optional.

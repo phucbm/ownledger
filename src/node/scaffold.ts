@@ -49,7 +49,7 @@ export function scaffold(o: ScaffoldOpts): FileMap {
         type: "module",
         scripts: { check: "ownledger check", import: "ownledger import", deploy: "ownledger deploy", dev: "ownledger dev" },
         dependencies: { ownledger: `^${o.version}` },
-        devDependencies: { wrangler: "^4.166.0" },
+        devDependencies: { wrangler: "^4.173.1" },
       },
       null,
       2,

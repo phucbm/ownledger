@@ -1,6 +1,6 @@
 {
   "name": "ownledger",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Personal finance ledger used through AI chat (MCP). Your data in your own private GitHub repo, served by your own Cloudflare Worker.",
   "license": "MIT",
   "author": "phucbm",
@@ -86,9 +86,15 @@
     "vite": "8.3.8",
     "vitest": "5.1.1",
     "wouter": "3.13.0",
-    "wrangler": "4.166.0"
+    "wrangler": "4.173.1"
   },
   "bin": {
     "ownledger": "./dist/cli/index.js"
+  },
+  "pnpm": {
+    "overrides": {
+      "cross-spawn@<7.1.1": "^7.1.2",
+      "minimatch@>=7.0.0 <11.0.8": "^11.0.12"
+    }
   }
 }
