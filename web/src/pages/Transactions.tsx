@@ -21,10 +21,10 @@ import { namesFrom, viewTx } from "@/lib/tx";
 import type { Tx } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const KEYS = ["from", "to", "account", "category", "text", "who", "event", "tag", "tx", "plan", "within", "all"] as const;
+const KEYS = ["from", "to", "account", "category", "text", "who", "merchant", "event", "tag", "tx", "plan", "within", "all"] as const;
 type Key = (typeof KEYS)[number];
 type Filter = Partial<Record<Key, string>>;
-const FILTER_KEYS = ["account", "category", "text", "who", "event", "tag", "tx", "plan"] as const;
+const FILTER_KEYS = ["account", "category", "text", "who", "merchant", "event", "tag", "tx", "plan"] as const;
 
 type PeriodId = "this-month" | "last-month" | "3-months" | "this-year" | "all" | "custom";
 
@@ -157,6 +157,7 @@ export default function Transactions() {
   if (effective.category) active.push({ key: "category", label: names.categoryPath(effective.category) });
   if (effective.text) active.push({ key: "text", label: `“${effective.text}”` });
   if (effective.who) active.push({ key: "who", label: t("chip.who", { v: effective.who }) });
+  if (effective.merchant) active.push({ key: "merchant", label: t("chip.merchant", { v: effective.merchant }) });
   if (effective.event) active.push({ key: "event", label: t("chip.event", { v: effective.event }) });
   if (effective.tag) active.push({ key: "tag", label: `#${effective.tag}` });
   if (effective.plan) active.push({ key: "plan", label: t("chip.plan", { v: effective.plan }) });

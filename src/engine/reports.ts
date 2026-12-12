@@ -1,4 +1,5 @@
 import { flattenCategories, isSystemCategory, topOf } from "./categories.js";
+import { merchantKey, merchantOf, sameMerchant } from "./merchants.js";
 import { addDays, addMonths, daysBetween, monthEnd, monthStart, parts, fmt } from "./dates.js";
 import type { Category, ISODate, Ledger, Transaction } from "./types.js";
 
@@ -29,7 +30,7 @@ export function previousPeriod(p: Period): Period {
   return { from: addDays(p.from, -len), to: addDays(p.from, -1) };
 }
 
-export type GroupBy = "category" | "top" | "account" | "who" | "event" | "tag" | "month" | "week" | "day";
+export type GroupBy = "category" | "top" | "account" | "who" | "event" | "tag" | "merchant" | "month" | "week" | "day";
 
 export interface ReportRow {
   key: string;
@@ -57,6 +58,8 @@ interface ReportOpts {
   /** Only lines under this category path (prefix). */
   category?: string;
   account?: string;
+  /** Only this merchant (aliases and accents folded). */
+  merchant?: string;
 }
 
 /** Monday of the week of d (yyyy-mm-dd). */
@@ -79,6 +82,8 @@ function aggregate(l: Ledger, p: Period, cats: Map<string, Category>, o: ReportO
   for (const t of l.transactions) {
     if (t.void || !inPeriod(t, p)) continue;
     if (o.account && !t.lines.some((ln) => ln.account === o.account)) continue;
+    const mer = merchantOf(l, t);
+    if (o.merchant && !(mer && sameMerchant(l, mer, o.merchant))) continue;
     const firstAccount = t.lines.find((ln) => ln.account != null)?.account ?? "(none)";
     const counted = new Set<string>();
     for (const ln of t.lines) {
@@ -97,6 +102,7 @@ function aggregate(l: Ledger, p: Period, cats: Map<string, Category>, o: ReportO
         : by === "account" ? [[firstAccount, accName.get(firstAccount) ?? firstAccount]]
         : by === "who" ? [[t.who ?? "(none)", t.who ?? "(none)"]]
         : by === "event" ? [[t.event ?? "(none)", t.event ?? "(none)"]]
+        : by === "merchant" ? [[mer ? merchantKey(mer) : "(none)", mer ?? "(no merchant)"]]
         : by === "month" ? [[t.date.slice(0, 7), t.date.slice(0, 7)]]
         : by === "day" ? [[t.date, t.date]]
         : by === "week" ? [[weekOf(t.date), weekOf(t.date)]]
@@ -149,6 +155,8 @@ export interface TxQuery {
   /** Hide transfers that stay inside this set of accounts (moves within the pool). */
   hideWithin?: string[];
   category?: string; // prefix match on path
+  /** Only this merchant (aliases and accents folded). */
+  merchant?: string;
   text?: string;
   min?: number; // on the transaction's size (sum of positive line amounts)
   max?: number;
@@ -191,6 +199,10 @@ export function queryTransactions(l: Ledger, q: TxQuery): { total: number; items
     if (accounts && !t.lines.some((ln) => ln.account != null && accounts.has(ln.account))) continue;
     if (q.category && !t.lines.some((ln) => ln.category === q.category || ln.category?.startsWith(q.category + "/"))) continue;
     if (q.plan && t.plan !== q.plan) continue;
+    if (q.merchant) {
+      const m = merchantOf(l, t);
+      if (!(m && sameMerchant(l, m, q.merchant))) continue;
+    }
     if (q.who && t.who !== q.who) continue;
     if (q.event && t.event !== q.event) continue;
     if (q.tag && !(t.tags ?? []).includes(q.tag)) continue;

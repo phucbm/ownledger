@@ -92,3 +92,10 @@ export function topMerchants(l: Ledger, n = 20): { name: string; count: number }
   }
   return [...by.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, n);
 }
+
+/** Is `a` the same merchant as `b`? Both are mapped through the owner's aliases first. */
+export function sameMerchant(l: Ledger, a: string, b: string): boolean {
+  const ix = indexOf(l);
+  const name = (x: string) => ix.get(norm(x)) ?? clean(x);
+  return merchantKey(name(a)) === merchantKey(name(b));
+}

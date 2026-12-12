@@ -113,7 +113,7 @@ Stop only if: files this plan edits have uncommitted changes from someone else (
 - [x] 4. Service worker (web/public/sw.js, cache name stamped per build by a vite plugin; sw.js `no-cache` in `_headers`; served from assets like any file)
 - [x] 5. Head cache + Home calls (withHeadCache in store.ts, 5 s, reset on own commit, `freshHead` before applying a preview; 5 tests. Home calls counted in code: `/api/home` already exists and serves all core widgets, so Home = 2 calls (`me`, `home`), plus 1 per widget of type cards/cashback/chart/account/by_category/deposits/upcoming in the layout. Before: me then home in series; after: both start at boot in parallel (prefetch). No new endpoint, plan condition not met)
 - [x] 6. Merchant field (src/engine/merchants.ts; merchant on add/edit/batch + MCP schemas; rules text + rules.merchants; web has no add/edit form so only shown in the tx panel and row; search text includes merchant)
-- [ ] 7. Spend by merchant
+- [x] 7. Spend by merchant (report by=merchant + merchant filter in engine, MCP report/transactions and API; `by_merchant` widget; Transactions page gets a merchant filter chip; widget not added to any layout; MCP report defaults kind=expense for by=merchant)
 - [ ] 8. Gold/silver
 - [ ] 9. Docs, release, deploy
 

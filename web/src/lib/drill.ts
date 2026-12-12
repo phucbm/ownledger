@@ -5,6 +5,7 @@ export interface DrillFilter {
   category?: string;
   text?: string;
   who?: string;
+  merchant?: string;
   event?: string;
   tag?: string;
   tx?: string;

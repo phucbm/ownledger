@@ -227,6 +227,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
         min: z.number().optional(),
         max: z.number().optional(),
         plan: z.string().optional(),
+        merchant: z.string().optional().describe("only this merchant (e.g. Kingfood); the owner's aliases and accents are folded"),
         include_void: z.boolean().optional(),
         offset: z.number().int().optional(),
         limit: z.number().int().max(200).optional(),
@@ -248,7 +249,8 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
         period: z.string().optional().describe("yyyy-mm or yyyy; default this month"),
         from: z.string().optional(),
         to: z.string().optional(),
-        by: z.enum(["category", "top", "account", "who", "event", "tag", "month"]).optional().describe("default top (top-level category)"),
+        by: z.enum(["category", "top", "account", "who", "event", "tag", "merchant", "month"]).optional().describe("default top (top-level category). merchant: where the money went; spends with no merchant are listed as \"(no merchant)\" so the gap shows"),
+        merchant: z.string().optional().describe("only this merchant, e.g. all Kingfood spend this year; with by=month it gives the months"),
         kind: z.enum(["income", "expense"]).optional(),
         category: z.string().optional(),
         account: z.string().optional(),
@@ -260,7 +262,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
     wrap(async (o) => {
       const s = await snap();
       const period = o.from && o.to ? { from: o.from, to: o.to } : (o.period ?? now().slice(0, 7));
-      const r = report(s.ledger, period, { by: (o.by ?? "top") as GroupBy, kind: o.kind, category: o.category, account: o.account, compare: o.compare });
+      const r = report(s.ledger, period, { by: (o.by ?? "top") as GroupBy, kind: o.kind ?? (o.by === "merchant" || o.merchant ? "expense" : undefined), category: o.category, account: o.account, merchant: o.merchant, compare: o.compare });
       const rows = r.rows.slice(0, o.limit ?? 25).map((x) => ({
         key: x.key,
         name: x.name,
@@ -661,7 +663,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
   server.registerTool(
     "add_widget",
     {
-      description: "PREVIEW adding a widget to the owner's dashboard: a chart from a query (type chart), or a built-in widget by type (pace, left, attention, unusual, net_worth, by_category, income_spending, recent, account, upcoming, cards, card_budgets (each card's cashback room per group and last safe day), cashback, which_card, cards_value, deposits). Shows the first numbers so the owner can see it's right.",
+      description: "PREVIEW adding a widget to the owner's dashboard: a chart from a query (type chart), or a built-in widget by type (pace, left, attention, unusual, net_worth, by_category, by_merchant (where the money goes this month, by shop), income_spending, recent, account, upcoming, cards, card_budgets (each card's cashback room per group and last safe day), cashback, which_card, cards_value, deposits). Shows the first numbers so the owner can see it's right.",
       inputSchema: z.object({ type: z.string().default("chart"), title: z.string().max(80).optional(), query: queryShape.optional(), chart: z.enum(["stat", "line", "bar", "hbar", "table"]).optional(), account: z.string().optional(), period: z.string().optional(), w: z.number().int().min(1).max(12).optional(), h: z.number().int().min(1).max(24).optional(), id: z.string().optional() }),
       annotations: pv,
     },

@@ -21,6 +21,7 @@ export const WIDGET_TYPES: Record<string, { module?: string; options?: string[] 
   unusual: {},
   net_worth: {},
   by_category: { options: ["period"] },
+  by_merchant: { options: ["period"] },
   income_spending: { options: ["months"] },
   recent: { options: ["count"] },
   account: { options: ["account"] },

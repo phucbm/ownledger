@@ -205,6 +205,7 @@ export async function api(req: Request, env: Env, source?: DataSource): Promise<
           tag: q.get("tag") ?? undefined,
           tx: q.get("tx") ?? undefined,
           plan: q.get("plan") ?? undefined,
+          merchant: q.get("merchant") ?? undefined,
           // moves inside the pool are hidden unless asked for, or when looking at one account
           hideWithin: pool.on && !single && q.get("within") !== "1" ? pool.accounts : undefined,
           category: q.get("category") ?? undefined,
@@ -227,7 +228,7 @@ export async function api(req: Request, env: Env, source?: DataSource): Promise<
           const p = typeof period === "string" ? (period.length === 7 ? { from: `${period}-01`, to: monthEnd(`${period}-01`) } : { from: `${period}-01-01`, to: `${period}-12-31` }) : period;
           return json(usual(L, p, (q.get("by") ?? "top") as UsualBy, { months: Number(q.get("usual")) || 6, kind: (q.get("kind") as "income" | "expense" | null) ?? "expense" }));
         }
-        return json(report(L, period, { by: (q.get("by") ?? "top") as GroupBy, kind: (q.get("kind") as "income" | "expense" | null) ?? undefined, category: q.get("category") ?? undefined, account: typeof accountParam(q.get("account")) === "string" ? (q.get("account") as string) : undefined }));
+        return json(report(L, period, { by: (q.get("by") ?? "top") as GroupBy, kind: (q.get("kind") as "income" | "expense" | null) ?? undefined, category: q.get("category") ?? undefined, merchant: q.get("merchant") ?? undefined, account: typeof accountParam(q.get("account")) === "string" ? (q.get("account") as string) : undefined }));
       }
       case "networth":
         return json(netWorthSeries(L, q.get("from") ?? addMonths(asOf.slice(0, 7) + "-01", -23), asOf));

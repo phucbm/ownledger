@@ -25,6 +25,8 @@ export const useSeries = (q: SeriesQuery, enabled = true) => {
 };
 export const useUsual = (period: string, by = "top") =>
   useQuery({ queryKey: ["usual", period, by], queryFn: () => api<Usual>(`report?${qs({ by, period, usual: 6 })}`) });
+export const useMerchantReport = (period: string) =>
+  useQuery({ queryKey: ["report-merchant", period], queryFn: () => api<MonthReport>(`report?${qs({ by: "merchant", kind: "expense", period })}`) });
 export const useMonthReport = (from: string, to: string) =>
   useQuery({ queryKey: ["report-month", from, to], queryFn: () => api<MonthReport>(`report?${qs({ by: "month", from, to })}`) });
 export const usePlansDue = (days = 30) => useQuery({ queryKey: ["plans", days], queryFn: () => api<PlansResponse>(`plans?days=${days}`) });

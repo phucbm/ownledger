@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { addTransaction, batch, checkFiles, editTransaction, merchantOf, topMerchants, type FileMap } from "../src/engine/index.js";
+import { addTransaction, batch, checkFiles, editTransaction, merchantOf, queryTransactions, report, topMerchants, type FileMap } from "../src/engine/index.js";
 import { readDataDir } from "../src/node/files.js";
 
 const demo = readDataDir(join(import.meta.dirname, "..", "fixtures", "demo"));
@@ -54,5 +54,37 @@ describe("merchant field", () => {
     const { queryTransactions } = await import("../src/engine/index.js");
     const f = add(demo, "Zzmerch", "plain");
     expect(queryTransactions(L(f), { text: "zzmerch" }).total).toBe(1);
+  });
+});
+
+describe("spend by merchant", () => {
+  const mk = () => {
+    let f: FileMap = { ...demo, "data/merchants.yaml": '- { name: Kingfood, aliases: [kingfoodmart] }\n' };
+    const put = (date: string, amount: number, merchant: string | undefined, note: string) => {
+      f = withFile(f, addTransaction(f, { date, kind: "expense", amount, account: "cash", category: "food", note, ...(merchant ? { merchant } : {}) }).files);
+    };
+    put("2031-03-02", 100000, "Kingfood", "k1");
+    put("2031-03-09", 50000, "kingfoodmart", "k2");
+    put("2031-03-10", 70000, "Shopee", "s1");
+    put("2031-03-11", 30000, undefined, "n1");
+    put("2031-04-01", 20000, "Kingfood", "k3");
+    return L(f);
+  };
+
+  it("groups by merchant (aliases folded) and shows the no-merchant total", () => {
+    const r = report(mk(), "2031-03", { by: "merchant", kind: "expense", compare: false });
+    const row = (k: string) => r.rows.find((x) => x.key === k);
+    expect(row("kingfood")).toMatchObject({ name: "Kingfood", expense: 150000, count: 2 });
+    expect(row("shopee")).toMatchObject({ expense: 70000, count: 1 });
+    expect(row("(none)")).toMatchObject({ name: "(no merchant)", expense: 30000 });
+    expect(r.expense).toBe(250000);
+  });
+
+  it("merchant filter: one merchant by month, and in the transactions search", () => {
+    const l = mk();
+    const r = report(l, { from: "2031-03-01", to: "2031-04-30" }, { by: "month", kind: "expense", merchant: "KINGFOOD", compare: false });
+    expect(r.rows.map((x) => [x.key, x.expense]).sort()).toEqual([["2031-03", 150000], ["2031-04", 20000]]);
+    expect(queryTransactions(l, { merchant: "kingfoodmart" }).total).toBe(3);
+    expect(queryTransactions(l, { merchant: "nope" }).total).toBe(0);
   });
 });

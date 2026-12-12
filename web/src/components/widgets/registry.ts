@@ -1,4 +1,4 @@
-import { ArrowDownUp, BadgePercent, BellRing, CalendarClock, ChartLine, ChartPie, Coins, CreditCard, Gauge, Landmark, PiggyBank, Receipt, Scale, Target, Wallet, WandSparkles, Zap, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, BadgePercent, BellRing, CalendarClock, ChartLine, ChartPie, Coins, CreditCard, Gauge, Landmark, PiggyBank, Receipt, Scale, Store, Target, Wallet, WandSparkles, Zap, type LucideIcon } from "lucide-react";
 import { lazy, type ComponentType } from "react";
 import type { Features, Widget } from "@/lib/types";
 import type { WidgetProps } from "./shared";
@@ -34,6 +34,7 @@ const CardsValue = lazy(() => import("./CardsValue"));
 const WhichCard = lazy(() => import("./WhichCard"));
 const Attention = lazy(() => import("./Attention"));
 const ByCategory = lazy(() => import("./ByCategory"));
+const ByMerchant = lazy(() => import("./ByMerchant"));
 const ChartWidget = lazy(() => import("./ChartWidget"));
 const Deposits = lazy(() => import("./Deposits"));
 const IncomeSpending = lazy(() => import("./IncomeSpending"));
@@ -56,6 +57,7 @@ export const widgetRegistry: Record<string, WidgetDef> = Object.fromEntries(
       { type: "net_worth", icon: Wallet, hue: "money", titleKey: "widget.netWorth", component: NetWorth, size: { w: 6, h: 4 }, min: { w: 3, h: 3 } },
       { type: "left", icon: Coins, hue: "money", titleKey: "widget.left", component: Left, size: { w: 4, h: 3 }, min: { w: 3, h: 2 } },
       { type: "by_category", icon: ChartPie, hue: "spend", titleKey: "widget.byCategory", component: ByCategory, options: ["period"], size: { w: 6, h: 5 }, min: { w: 3, h: 3 } },
+      { type: "by_merchant", icon: Store, hue: "spend", titleKey: "widget.byMerchant", component: ByMerchant, options: ["period"], size: { w: 6, h: 5 }, min: { w: 3, h: 3 } },
       { type: "income_spending", icon: ArrowDownUp, hue: "time", titleKey: "widget.incomeSpending", component: IncomeSpending, options: ["months"], size: { w: 6, h: 4 }, min: { w: 4, h: 3 } },
       { type: "recent", icon: Receipt, hue: "time", titleKey: "widget.recent", component: Recent, options: ["count"], size: { w: 6, h: 5 }, min: { w: 3, h: 3 } },
       { type: "account", icon: Landmark, hue: "time", titleKey: "widget.account", component: Account, options: ["account"], size: { w: 6, h: 4 }, min: { w: 3, h: 3 }, available: (f) => (f?.accounts ?? 0) > 0 },
