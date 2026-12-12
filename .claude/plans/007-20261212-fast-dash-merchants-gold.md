@@ -131,10 +131,9 @@ Decisions taken by the rules:
 
 Skipped (with reason):
 
-Left for the owner / next data session (local, separate session):
-- Backfill `merchant` on old transactions from their notes (preview, owner's go).
-- Create the gold accounts (Tikop digital gold, physical gold) and the silver asset if any, with past buys (qty, paid) and today's price.
-- Add the `by_merchant` and `holdings` widgets to the owner's home if wanted.
+Data session (local, 2026-12-12, owner's go), all done:
+- Merchant backfill: 233 expense transactions tagged from notes that clearly name a shop (fees, refunds and item-only notes left blank). my-money `430fd4b`.
+- Gold and silver were already in my-money by cost only (`vang`, `bac`). Added assets `gold` (chỉ) and `silver` (lượng), quantities on the 13 buys, split into `vang` (Vàng Tikop, 4.5 chỉ) + `vang-nha` (3 chỉ, plus the DOJI 1 chỉ given to Mẹ) and `bac` (Bạc Tikop) + `bac-nha` (Ancarat coin, valued at the silver price by the owner's choice). Prices 2026-12-11 from the owner's notes: gold 13,250,000/chỉ, silver 1,641,000/lượng. Widgets `by_merchant` and `holdings` added to the home. my-money `79cc495`.
 
 ## End
 
