@@ -61,6 +61,7 @@ export const en: Dict = {
   "widget.cards_value": "Cards: worth it?",
   "widget.aiMark": "AI",
   "widget.byAi": "Added by AI",
+  "home.updating": "updating…",
   "home.spentIn": "spent in {month}",
   "home.usualBy": "usually {usual} by this day",
   "home.ofUsual": "{pct}% of usual",

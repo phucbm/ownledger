@@ -1,4 +1,5 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query";
+import { clearLast, persistQueries } from "./persist";
 import type { Features, Pool, Widget } from "./types";
 
 export class ApiError extends Error {
@@ -36,8 +37,9 @@ export const queryClient: QueryClient = new QueryClient({
   queryCache: new QueryCache({
     onError: (err, query) => {
       // Any 401 re-checks /api/me, which flips the app to the sign-in screen.
-      if (err instanceof ApiError && err.status === 401 && query.queryKey[0] !== "me") {
-        void queryClient.invalidateQueries({ queryKey: ["me"] });
+      if (err instanceof ApiError && err.status === 401) {
+        clearLast();
+        if (query.queryKey[0] !== "me") void queryClient.invalidateQueries({ queryKey: ["me"] });
       }
     },
   }),
@@ -49,6 +51,8 @@ export const queryClient: QueryClient = new QueryClient({
     },
   },
 });
+
+persistQueries(queryClient);
 
 // Types of the existing endpoints.
 

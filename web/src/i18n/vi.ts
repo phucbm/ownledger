@@ -61,6 +61,7 @@ export const vi: Dict = {
   "widget.cards_value": "Thẻ: có đáng giữ?",
   "widget.aiMark": "AI",
   "widget.byAi": "Do AI thêm vào",
+  "home.updating": "đang cập nhật…",
   "home.spentIn": "đã chi {month}",
   "home.usualBy": "thường là {usual} đến hôm nay",
   "home.ofUsual": "{pct}% so với thường lệ",

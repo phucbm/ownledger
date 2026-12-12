@@ -53,6 +53,9 @@ function Headline() {
 export default function Home() {
   const { t } = useI18n();
   const me = useMe().data;
+  const homeQ = useHome();
+  // the last saved answer is on screen while the fresh one loads
+  const updating = homeQ.isFetching && homeQ.dataUpdateCount === 0 && homeQ.data !== undefined;
   const widgets = me?.dashboard?.widgets ?? [];
   const empty = Boolean(me?.features?.empty);
   const [editing, setEditing] = useState(false);
@@ -84,7 +87,10 @@ export default function Home() {
     <div className="flex flex-col gap-5">
       <header className="flex items-start justify-between gap-3 pb-2">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <h1 className="text-sm font-medium text-muted-foreground">{t("home.title")}</h1>
+          <h1 className="text-sm font-medium text-muted-foreground">
+            {t("home.title")}
+            {updating && <span className="ml-2 text-xs font-normal">{t("home.updating")}</span>}
+          </h1>
           {!empty && <Headline />}
         </div>
         {!empty && !editing && (
