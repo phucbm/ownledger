@@ -12,6 +12,7 @@ import { features } from "../engine/features.js";
 import { pace, series, unusual, usual, type SeriesQuery, type UsualBy } from "../engine/insights.js";
 import type { Ledger } from "../engine/types.js";
 import type { FileMap } from "../engine/load.js";
+import { holdingRows, holdingStats, totalGain } from "../modules/investments/holdings.js";
 import { moduleApi } from "../modules/api.js";
 import { applyChange } from "../engine/write.js";
 import { batch, BATCH_MAX, type BatchOp } from "../engine/actions.js";
@@ -190,7 +191,11 @@ export async function api(req: Request, env: Env, source?: DataSource): Promise<
       case "accounts": {
         const last = lastActivity(L);
         const inPool = new Set(pool.accounts);
-        return json(accountValues(L, asOf).map((v) => ({ ...v.account, value: v.value, cost: v.cost, qty: v.qty, asset: v.asset, priced: v.priced, price: v.price, lastActivity: last.get(v.account.id) ?? null, pool: inPool.has(v.account.id) })));
+        return json(accountValues(L, asOf).map((v) => ({ ...v.account, value: v.value, cost: v.cost, qty: v.qty, asset: v.asset, priced: v.priced, price: v.price, ...(v.qty !== null && v.qty !== 0 ? holdingStats(v, asOf) : {}), lastActivity: last.get(v.account.id) ?? null, pool: inPool.has(v.account.id) })));
+      }
+      case "holdings": {
+        const rows = holdingRows(L, asOf);
+        return json({ asOf, base: L.meta.base, rows, total: totalGain(rows) });
       }
       case "transactions": {
         const n = (k: string) => (q.get(k) ? Number(q.get(k)) : undefined);

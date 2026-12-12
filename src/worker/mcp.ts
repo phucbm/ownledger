@@ -5,6 +5,7 @@ import { accountValues } from "../engine/balances.js";
 import { flattenCategories, SYSTEM_CATEGORIES } from "../engine/categories.js";
 import { addMonths, todayIn } from "../engine/dates.js";
 import { netWorth, netWorthSeries } from "../engine/networth.js";
+import { holdingRows, holdingStats, priceHistory, totalGain } from "../modules/investments/holdings.js";
 import { topMerchants } from "../engine/merchants.js";
 import { typeDef } from "../engine/registry.js";
 import { queryTransactions, report, type GroupBy } from "../engine/reports.js";
@@ -169,6 +170,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
         "Every write: preview (add_/edit_/void_ tools) → show the owner → their explicit go → apply(preview_id).",
         "Never invent amounts, dates, accounts or categories; ask when unsure.",
         "Amounts are positive whole numbers in the base currency in the simple form; lines are signed and sum to 0.",
+        "Gold, silver, funds: buying is a transfer from cash with qty (lines with asset + qty); today's price comes from the owner (add_price, per one unit of the asset's unit); selling is sell_holding (gain at average cost); gold from Tikop to physical is move_holding (same asset, at cost, no cash).",
         "Moves between the owner's accounts (card payments, savings, investments, loans) are transfers, never expense or income.",
         "Correct a mistake with edit_transaction or void_transaction; never add a reversing entry unless asked.",
         "Where: when the owner names a shop or service (\"woori shopee 200k\", \"grab 85k\"), set merchant to that shop (Shopee, Grab), never the bank or card; when they don't say, leave merchant out. Reuse an existing spelling from merchants below.",
@@ -198,6 +200,10 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
       const asOf = date ?? now();
       const vals = accountValues(s.ledger, asOf).filter((v) => (include_closed || !v.account.closed) && (!type || v.account.type === type));
       const groups: Record<string, { total: number; accounts: unknown[] }> = {};
+      const stats = (v: Parameters<typeof holdingStats>[0], d: string) => {
+        const x = holdingStats(v, d);
+        return { avg_cost: x.avg_cost, ...(x.gain !== null ? { gain: x.gain, gain_pct: x.gain_pct } : {}), ...(x.price_date ? { price: v.price!.price, price_date: x.price_date } : {}), ...(x.stale_price ? { stale_price: true } : {}) };
+      };
       for (const v of vals) {
         const g = (groups[v.account.type] ??= { total: 0, accounts: [] });
         g.total += v.value;
@@ -205,7 +211,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
           id: v.account.id,
           name: v.account.name,
           value: v.value,
-          ...(v.qty !== null ? { qty: v.qty, asset: v.asset, cost: v.cost, ...(v.priced ? {} : { unpriced: true }) } : {}),
+          ...(v.qty !== null ? { qty: v.qty, asset: v.asset, cost: v.cost, ...(v.priced ? {} : { unpriced: true }), ...(v.qty !== 0 ? stats(v, asOf) : {}) } : {}),
           ...(v.account.closed ? { closed: v.account.closed } : {}),
           ...(typeDef(v.account.type) ? {} : { unknown_type: true }),
         });
@@ -295,8 +301,10 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
       const s = await snap();
       const asOf = date ?? now();
       const nw = netWorth(s.ledger, asOf);
+      const holdings = holdingRows(s.ledger, asOf);
       return {
         ...nw,
+        ...(holdings.length ? { holdings, holdings_total: totalGain(holdings) } : {}),
         ...(months ? { series: netWorthSeries(s.ledger, addMonths(asOf.slice(0, 7) + "-01", -(months - 1)), asOf).map((x) => ({ date: x.date, net: x.net, assets: x.assets, liabilities: x.liabilities })) } : {}),
       };
     }),
@@ -521,8 +529,57 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
 
   server.registerTool(
     "add_price",
-    { description: "PREVIEW a price for an asset (base currency per unit) on a date.", inputSchema: z.object({ date: z.string(), asset: z.string(), price: z.number() }), annotations: pv },
+    { description: "PREVIEW a price for an asset on a date. The price is what ONE unit of the asset would sell for today, in the base currency per the asset's own unit (gold: per chỉ, or per gram, whatever the asset's unit is; the code never converts units). The owner gives it by hand; every price is kept with its date (see prices for the history). A price older than 7 days is flagged stale on holdings.", inputSchema: z.object({ date: z.string(), asset: z.string(), price: z.number() }), annotations: pv },
     wrap(async (p) => preview((f) => A.addPrice(f, p))),
+  );
+
+  server.registerTool(
+    "prices",
+    {
+      description: "An asset's price history (gold, silver, a fund...): date, price per unit, change from the previous price, latest first. Without an asset, lists the assets that have prices with their latest price and date.",
+      inputSchema: z.object({ asset: z.string().optional(), limit: z.number().int().max(500).optional() }),
+      annotations: ro,
+    },
+    wrap(async ({ asset, limit }) => {
+      const s = await snap();
+      const L = s.ledger;
+      const unit = (id: string) => (typeof L.assets.find((a) => a.id === id)?.unit === "string" ? (L.assets.find((a) => a.id === id)!.unit as string) : null);
+      if (!asset) {
+        const ids = [...new Set(L.prices.map((p) => p.asset))];
+        return { base: L.meta.base, assets: ids.map((id) => ({ asset: id, unit: unit(id), latest: priceHistory(L, id, 1)[0] })) };
+      }
+      if (!L.prices.some((p) => p.asset === asset)) throw new A.ActionError(`no prices for ${asset} (assets with prices: ${[...new Set(L.prices.map((p) => p.asset))].join(", ") || "none"})`);
+      return { asset, unit: unit(asset), base: L.meta.base, per: "one unit", history: priceHistory(L, asset, limit ?? 30) };
+    }),
+  );
+
+  server.registerTool(
+    "sell_holding",
+    {
+      description: "PREVIEW selling part or all of a holding (gold, silver, fund, stock...): the holding goes down by qty at its average cost on that date, the cash account gets the proceeds, and the difference is booked as gain (or loss) in an income category (investment-gain, else interest; created if the ledger has neither). Shows cost, proceeds and gain.",
+      inputSchema: z.object({
+        date: z.string().describe("yyyy-mm-dd"),
+        account: z.string().describe("the holding account, e.g. the physical gold account"),
+        qty: z.number().positive().describe("in the asset's own unit (chỉ, gram, ccq...)"),
+        proceeds: z.number().int().positive().describe("what came in, whole base-currency units"),
+        to_account: z.string().describe("the cash account that receives the money"),
+        note: z.string().optional(),
+        gain_category: z.string().optional().describe("income category path for the gain; default investment-gain / interest"),
+        reason,
+      }),
+      annotations: pv,
+    },
+    wrap(async ({ reason, ...a }) => preview((f) => A.sellHolding(f, a, meta(reason)))),
+  );
+
+  server.registerTool(
+    "move_holding",
+    {
+      description: "PREVIEW moving qty of a holding to another account of the SAME asset at cost (e.g. Tikop digital gold taken out as physical gold): no cash, no gain, the cost moves with the quantity (average cost).",
+      inputSchema: z.object({ date: z.string(), account: z.string().describe("from"), to_account: z.string(), qty: z.number().positive(), note: z.string().optional(), reason }),
+      annotations: pv,
+    },
+    wrap(async ({ reason, ...a }) => preview((f) => A.moveHolding(f, a, meta(reason)))),
   );
 
   server.registerTool(
@@ -663,7 +720,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
   server.registerTool(
     "add_widget",
     {
-      description: "PREVIEW adding a widget to the owner's dashboard: a chart from a query (type chart), or a built-in widget by type (pace, left, attention, unusual, net_worth, by_category, by_merchant (where the money goes this month, by shop), income_spending, recent, account, upcoming, cards, card_budgets (each card's cashback room per group and last safe day), cashback, which_card, cards_value, deposits). Shows the first numbers so the owner can see it's right.",
+      description: "PREVIEW adding a widget to the owner's dashboard: a chart from a query (type chart), or a built-in widget by type (pace, left, attention, unusual, net_worth, by_category, by_merchant (where the money goes this month, by shop), income_spending, recent, account, upcoming, cards, card_budgets (each card's cashback room per group and last safe day), cashback, which_card, cards_value, deposits, holdings (gold & investments: qty, average cost, latest price with its date, value, gain)). Shows the first numbers so the owner can see it's right.",
       inputSchema: z.object({ type: z.string().default("chart"), title: z.string().max(80).optional(), query: queryShape.optional(), chart: z.enum(["stat", "line", "bar", "hbar", "table"]).optional(), account: z.string().optional(), period: z.string().optional(), w: z.number().int().min(1).max(12).optional(), h: z.number().int().min(1).max(24).optional(), id: z.string().optional() }),
       annotations: pv,
     },

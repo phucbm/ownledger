@@ -1,4 +1,4 @@
-import { ArrowDownUp, BadgePercent, BellRing, CalendarClock, ChartLine, ChartPie, Coins, CreditCard, Gauge, Landmark, PiggyBank, Receipt, Scale, Store, Target, Wallet, WandSparkles, Zap, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, BadgePercent, BellRing, CalendarClock, ChartLine, ChartPie, Coins, CreditCard, Gauge, Gem, Landmark, PiggyBank, Receipt, Scale, Store, Target, Wallet, WandSparkles, Zap, type LucideIcon } from "lucide-react";
 import { lazy, type ComponentType } from "react";
 import type { Features, Widget } from "@/lib/types";
 import type { WidgetProps } from "./shared";
@@ -36,6 +36,7 @@ const Attention = lazy(() => import("./Attention"));
 const ByCategory = lazy(() => import("./ByCategory"));
 const ByMerchant = lazy(() => import("./ByMerchant"));
 const ChartWidget = lazy(() => import("./ChartWidget"));
+const Holdings = lazy(() => import("./Holdings"));
 const Deposits = lazy(() => import("./Deposits"));
 const IncomeSpending = lazy(() => import("./IncomeSpending"));
 const Left = lazy(() => import("./Left"));
@@ -63,6 +64,7 @@ export const widgetRegistry: Record<string, WidgetDef> = Object.fromEntries(
       { type: "account", icon: Landmark, hue: "time", titleKey: "widget.account", component: Account, options: ["account"], size: { w: 6, h: 4 }, min: { w: 3, h: 3 }, available: (f) => (f?.accounts ?? 0) > 0 },
       { type: "upcoming", icon: CalendarClock, hue: "time", titleKey: "widget.upcoming", component: Upcoming, size: { w: 6, h: 5 }, min: { w: 4, h: 4 }, available: (f) => Boolean(f?.plans || f?.cards) },
       { type: "deposits", icon: PiggyBank, hue: "money", titleKey: "widget.deposits", component: Deposits, size: { w: 6, h: 3 }, min: { w: 3, h: 2 }, available: (f) => Boolean(f?.deposits) },
+      { type: "holdings", icon: Gem, hue: "money", titleKey: "widget.holdings", component: Holdings, size: { w: 6, h: 5 }, min: { w: 3, h: 3 }, available: (f) => Boolean(f?.holdings) },
       { type: "chart", icon: ChartLine, hue: "time", titleKey: "widget.chart", component: ChartWidget, options: ["query", "chart", "title"], size: { w: 6, h: 4 }, min: { w: 3, h: 2 } },
       { type: "cards", icon: CreditCard, hue: "cards", titleKey: "widget.cards", component: Cards, size: { w: 6, h: 5 }, min: { w: 3, h: 3 }, available: cards },
       { type: "card_budgets", icon: Target, hue: "cards", titleKey: "widget.card_budgets", component: CardBudgets, size: { w: 6, h: 5 }, min: { w: 3, h: 3 }, available: cards },

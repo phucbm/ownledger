@@ -220,6 +220,31 @@ export interface TxResult {
 
 // ---- Accounts, plans, import, settings
 
+export interface HoldingRow {
+  account: string;
+  name: string;
+  type: string;
+  asset: string;
+  unit: string | null;
+  qty: number;
+  cost: number;
+  avg_cost: number | null;
+  price: number | null;
+  price_date: string | null;
+  stale_price: boolean;
+  value: number;
+  gain: number | null;
+  gain_pct: number | null;
+  priced: boolean;
+}
+
+export interface HoldingsData {
+  asOf: string;
+  base: string;
+  rows: HoldingRow[];
+  total: { cost: number; value: number; gain: number };
+}
+
 export interface AccountRow {
   id: string;
   name: string;

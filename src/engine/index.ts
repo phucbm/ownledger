@@ -17,3 +17,4 @@ export * from "./attention.js";
 export * from "./dashboard.js";
 export * from "./merchants.js";
 export { MODULES, moduleByName } from "../modules/index.js";
+export * from "../modules/investments/holdings.js";

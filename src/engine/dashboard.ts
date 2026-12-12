@@ -33,6 +33,7 @@ export const WIDGET_TYPES: Record<string, { module?: string; options?: string[] 
   which_card: { module: "cards" },
   cards_value: { module: "cards" },
   deposits: { module: "deposits" },
+  holdings: {},
 };
 
 export const CHART_KINDS = ["stat", "line", "bar", "hbar", "table"] as const;

@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, type Me, type Meta } from "./api";
-import type { AccountRow, BestCard, CardDetail, CardStatus, CardsModule, DepositStatus, Grant, HomeData, MonthReport, PlansResponse, Series, SeriesQuery, StatementDetail, TxResult, Usual } from "./types";
+import type { AccountRow, HoldingsData, BestCard, CardDetail, CardStatus, CardsModule, DepositStatus, Grant, HomeData, MonthReport, PlansResponse, Series, SeriesQuery, StatementDetail, TxResult, Usual } from "./types";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me>("me") });
 export const useMeta = () => useQuery({ queryKey: ["meta"], queryFn: () => api<Meta>("meta"), staleTime: 5 * 60_000 });
@@ -31,6 +31,7 @@ export const useMonthReport = (from: string, to: string) =>
   useQuery({ queryKey: ["report-month", from, to], queryFn: () => api<MonthReport>(`report?${qs({ by: "month", from, to })}`) });
 export const usePlansDue = (days = 30) => useQuery({ queryKey: ["plans", days], queryFn: () => api<PlansResponse>(`plans?days=${days}`) });
 export const useAccounts = () => useQuery({ queryKey: ["accounts"], queryFn: () => api<AccountRow[]>("accounts") });
+export const useHoldings = (enabled = true) => useQuery({ queryKey: ["holdings"], queryFn: () => api<HoldingsData>("holdings"), enabled });
 export const useGrants = () => useQuery({ queryKey: ["grants"], queryFn: () => api<Grant[]>("grants") });
 export const useImportMappings = () => useQuery({ queryKey: ["import-mappings"], queryFn: () => api<string[]>("import/mappings") });
 

@@ -4,6 +4,7 @@ import { flattenCategories } from "./categories.js";
 import { isDate } from "./dates.js";
 import { LEDGER_FILE_RE, loadLedger, parseJsonl, PATHS, type FileMap } from "./load.js";
 import { applyChange, describeChange, yamlText, type Change } from "./write.js";
+import { holdingsAt } from "./balances.js";
 import { STATEMENTS_FILE, withBankAmounts } from "../modules/cards/terms.js";
 import type { Account, CategoriesFile, CategoryNode, Issue, Line, Plan, Price, Transaction, TrailEntry } from "./types.js";
 
@@ -418,4 +419,112 @@ export function editCategory(files: FileMap, path: string, set: { name?: string;
   }
   change.putFiles = { ...(change.putFiles ?? {}), [PATHS.categories]: yamlText(cats) };
   return plan(files, change, set.new_path ? `Move category: ${path} → ${set.new_path}` : `Rename category: ${path}`);
+}
+
+/* ------------------------------------------------------------------ holdings: sell, move */
+
+export interface SellHolding {
+  date: string;
+  /** The holding account (gold, fund, stock, silver...). */
+  account: string;
+  /** How much of the asset is sold, in the asset's own unit. */
+  qty: number;
+  /** What came in, base currency. */
+  proceeds: number;
+  /** The cash account that receives it. */
+  to_account: string;
+  note?: string;
+  /** Where the gain or loss goes. Default: investment-gain, else interest, else investment-gain is created. */
+  gain_category?: string;
+}
+
+export interface MoveHolding {
+  date: string;
+  account: string;
+  to_account: string;
+  qty: number;
+  note?: string;
+}
+
+interface HoldingNow {
+  asset: string;
+  unit: string;
+  held: number;
+  cost: number;
+}
+
+function holdingOf(files: FileMap, id: string, date: string): HoldingNow & { base: string } {
+  if (!isDate(date)) throw new ActionError("date must be yyyy-mm-dd");
+  const { ledger: l } = loadLedger(files);
+  const a = l.accounts.find((x) => x.id === id);
+  if (!a) throw new ActionError(`no account ${id}`);
+  const base = l.meta.base;
+  if (!a.asset || a.asset === base) throw new ActionError(`${id} is not a holding account (it has no asset other than ${base})`);
+  const h = holdingsAt(l, date).get(id) ?? { amount: 0, qty: 0 };
+  const unit = l.assets.find((x) => x.id === a.asset)?.unit;
+  return { asset: a.asset, unit: typeof unit === "string" ? unit : "", held: h.qty, cost: h.amount, base };
+}
+
+/** The cost of `qty` out of a holding at its average cost; all of it takes the whole remaining cost. */
+function costOut(h: HoldingNow, qty: number): number {
+  if (!(qty > 0) || !Number.isFinite(qty)) throw new ActionError("qty must be a positive number");
+  if (qty > h.held + 1e-9) throw new ActionError(`only ${h.held} ${h.unit} held on that date, can't take ${qty}`);
+  return Math.abs(qty - h.held) < 1e-9 ? h.cost : Math.round((h.cost / h.held) * qty);
+}
+
+/**
+ * Sell part or all of a holding: the holding goes down by qty at its AVERAGE cost on that date, the cash account
+ * gets the proceeds, and the difference is the gain (income category; a loss is a negative amount in it).
+ */
+export function sellHolding(files: FileMap, s: SellHolding, meta?: WriteMeta): Planned {
+  const h = holdingOf(files, s.account, s.date);
+  if (!Number.isInteger(s.proceeds) || s.proceeds <= 0) throw new ActionError("proceeds must be a positive whole number (base currency)");
+  const { ledger: l } = loadLedger(files);
+  const to = l.accounts.find((x) => x.id === s.to_account);
+  if (!to) throw new ActionError(`no account ${s.to_account}`);
+  if (to.asset && to.asset !== h.base) throw new ActionError(`${s.to_account} is not a cash account in ${h.base}`);
+  const cost = costOut(h, s.qty);
+  const gain = s.proceeds - cost;
+
+  const { map } = flattenCategories(l.categories);
+  const isIncome = (p: string) => map.get(p)?.kind === "income";
+  let category = s.gain_category;
+  const change: Change = {};
+  if (!category) {
+    category = ["investment-gain", "interest"].find(isIncome) ?? "investment-gain";
+    if (!isIncome(category)) {
+      const cats = readCats(files);
+      cats.income.push({ id: "investment-gain", name: l.meta.locale === "en" ? "Investment gain" : "Lãi đầu tư" });
+      change.putFiles = { [PATHS.categories]: yamlText(cats) };
+    }
+  }
+  const lines: Line[] = [
+    { account: s.account, asset: h.asset, qty: -s.qty, amount: -cost },
+    { account: s.to_account, amount: s.proceeds },
+    ...(gain !== 0 ? [{ category, amount: -gain }] : []),
+  ];
+  const note = s.note ?? `Sell ${s.qty} ${h.unit || h.asset}`.trim();
+  const b = buildAdd({ date: s.date, note, lines }, meta);
+  const sold = { ...change, ...b.change };
+  const p = plan(files, sold, withMeta(`Sell: ${s.date} ${note}`, meta));
+  return { ...p, summary: [`sell ${s.qty} ${h.unit} ${h.asset} from ${s.account}: cost ${cost}, proceeds ${s.proceeds}, ${gain >= 0 ? "gain" : "loss"} ${Math.abs(gain)} (${category})`, ...p.summary] };
+}
+
+/** Move qty of a holding to another holding account of the same asset (e.g. Tikop digital gold to physical gold), at cost: no gain, no cash. */
+export function moveHolding(files: FileMap, m: MoveHolding, meta?: WriteMeta): Planned {
+  const h = holdingOf(files, m.account, m.date);
+  const { ledger: l } = loadLedger(files);
+  const to = l.accounts.find((x) => x.id === m.to_account);
+  if (!to) throw new ActionError(`no account ${m.to_account}`);
+  if (to.asset !== h.asset) throw new ActionError(`${m.to_account} holds ${to.asset ?? h.base}, not ${h.asset}: moving needs the same asset`);
+  if (m.to_account === m.account) throw new ActionError("to_account is the same account");
+  const cost = costOut(h, m.qty);
+  const lines: Line[] = [
+    { account: m.account, asset: h.asset, qty: -m.qty, amount: -cost },
+    { account: m.to_account, asset: h.asset, qty: m.qty, amount: cost },
+  ];
+  const note = m.note ?? `Move ${m.qty} ${h.unit || h.asset}: ${m.account} → ${m.to_account}`;
+  const b = buildAdd({ date: m.date, note, lines }, meta);
+  const p = plan(files, b.change, withMeta(`Move: ${m.date} ${note}`, meta));
+  return { ...p, summary: [`move ${m.qty} ${h.unit} ${h.asset} ${m.account} → ${m.to_account} at cost ${cost}`, ...p.summary] };
 }
