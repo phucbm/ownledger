@@ -106,8 +106,8 @@ Stop only if: files this plan edits have uncommitted changes from someone else (
 
 ## Run log
 
-- [ ] Pre-flight
-- [ ] 1. Static cache
+- [x] Pre-flight (baseline: pnpm install needed first; typecheck ok; 1 test already failing on clean main: connector.test.ts add_widget default order "left" vs "unusual", not ours; no `timeout` binary on this Mac, used a perl alarm wrapper)
+- [x] 1. Static cache (`/static/*` immutable in `_headers`; build writes assets/static/)
 - [ ] 2. Loading shell
 - [ ] 3. Last data at once
 - [ ] 4. Service worker
