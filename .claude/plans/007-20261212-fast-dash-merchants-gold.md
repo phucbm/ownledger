@@ -110,7 +110,7 @@ Stop only if: files this plan edits have uncommitted changes from someone else (
 - [x] 1. Static cache (`/static/*` immutable in `_headers`; build writes assets/static/)
 - [x] 2. Loading shell (inline-style skeleton in #root, theme-color + standalone meta)
 - [x] 3. Last data at once (web/src/lib/persist.ts: `me` + `home` in localStorage as stale data; "updating…" mark on Home; cleared on 401 and sign-out)
-- [ ] 4. Service worker
+- [x] 4. Service worker (web/public/sw.js, cache name stamped per build by a vite plugin; sw.js `no-cache` in `_headers`; served from assets like any file)
 - [ ] 5. Head cache + Home calls
 - [ ] 6. Merchant field
 - [ ] 7. Spend by merchant
