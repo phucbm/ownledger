@@ -83,7 +83,10 @@ describe("connector: AI-built widgets", () => {
     expect(w.state.files["data/dashboards/someone-else.yaml"]).toBe(before["data/dashboards/someone-else.yaml"]);
     const d = parseYaml(w.state.files["data/dashboards/phuc.yaml"]!) as { widgets: { id: string; type: string }[] };
     // the defaults are kept and the new widget goes at the end
-    expect(d.widgets.map((x) => x.type)).toEqual(["pace", "attention", "left", "net_worth", "chart"]);
+    // (the third default is "unusual" once the ledger has 2 whole months of history before today, else "left": it follows the real date)
+    const types = d.widgets.map((x) => x.type);
+    expect(["left", "unusual"]).toContain(types[2]);
+    expect([types[0], types[1], ...types.slice(3)]).toEqual(["pace", "attention", "net_worth", "chart"]);
 
     const listed = await w.call("dashboard");
     expect(listed.saved).toBe(true);

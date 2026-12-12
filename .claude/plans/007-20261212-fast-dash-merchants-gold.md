@@ -118,6 +118,16 @@ Stop only if: files this plan edits have uncommitted changes from someone else (
 - [ ] 9. Docs, release, deploy
 
 Decisions taken by the rules:
+- Step 3 stale mark: shown when Home's data came from the saved copy (`dataUpdatedAt === 0`) and a refresh is running; sign-out clears the copy through the form's submit, 401 clears it in the query cache.
+- Step 5: no new `/api/home` endpoint: it already exists and carries pace, left, attention, unusual, net worth and pool in one request. Home = 2 calls (me, home) in the default layout; widgets of other types (cards, cashback, chart, account, by_category, by_merchant, holdings, deposits, upcoming) add 1 each. Instead of a new endpoint, `home` is requested at boot beside `me` (they ran in series before).
+- Step 5: the head cache wraps the source in `sourceFor` (all API and MCP paths); `applyPending` uses `freshHead` so a write never trusts the 5 s memory (GitHub also refuses a moved branch).
+- Step 6: the web app has no add/edit form (edits go through the AI), so no Merchant input; merchant is shown in the transaction panel and row, and works as a filter in the Transactions page.
+- Step 6: an unknown merchant keeps the owner's words (trimmed, spaces collapsed), grouped by folded spelling, displayed as first seen; aliases only from `data/merchants.yaml`.
+- Step 7: MCP `report` with `by: merchant` or a `merchant` filter defaults to `kind: expense`; `(no merchant)` is a row, last in the widget.
+- Step 8: gain category = `investment-gain` if present, else `interest` (a default income category), else `investment-gain` is created in the same change (name by locale); a loss is a positive amount in that income category (negative income). `move_holding` added because the simple transfer form carries no qty and the caller can't know the average cost.
+- Step 8: widget `holdings` is available when the ledger has holdings; API `GET /api/holdings` added for it (rows + total gain).
+- Pre-existing failing test (`connector.test.ts` add_widget default order) depended on today's date (2+ months of history makes the third default `unusual`, not `left`); made it date-independent, otherwise CI's publish run (`pnpm test`) would fail.
+- Mac has no `timeout` binary: used a perl `alarm` wrapper (`/tmp/p7/to.sh`) with the plan's caps; no command hit a cap.
 
 Skipped (with reason):
 

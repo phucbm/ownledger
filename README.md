@@ -46,9 +46,11 @@ Ask in chat:
 - "How much did I spend on food this year vs last year?" → `report`
 - "Net worth over the last 12 months" → `net_worth`
 - "Move category cafe under drinks" → preview of the remap of every line → go
+- "How much on Kingfood this month?" → `report` with `by: merchant` / `merchant`
+- "Gold is 9.1m a chỉ today" → a price **preview** (`add_price`); "how is my gold doing?" → `net_worth` / `accounts` (average cost, gain)
 - "Quẹt thẻ nào khi đi siêu thị 1 triệu?" → `best_card` (only with the OpenWallet source on, see below)
 
-Tools: `about`, `rules`, `accounts`, `transactions`, `report`, `net_worth`, `cards`, `plans_due`, `deposits`, `today`; previews `add_transaction`, `edit_transaction`, `void_transaction`, `add_account`, `edit_account`, `add_plan`, `add_price`, `add_category`, `edit_category`; and `apply(preview_id)`, which commits a preview and is refused if the data changed since. With the OpenWallet source on: `best_card`.
+Tools: `about`, `rules`, `prices`, `accounts`, `transactions`, `report`, `net_worth`, `cards`, `plans_due`, `deposits`, `today`; previews `add_transaction`, `edit_transaction`, `void_transaction`, `add_account`, `edit_account`, `add_plan`, `add_price`, `sell_holding`, `move_holding`, `add_category`, `edit_category`; and `apply(preview_id)`, which commits a preview and is refused if the data changed since. With the OpenWallet source on: `best_card`.
 
 ## What talks to what
 
@@ -71,6 +73,7 @@ data/assets.yaml        currencies, gold, funds, stocks…
 data/categories.yaml    income and spending tree
 data/plans.yaml         instalments, loans, premiums
 data/prices.csv         date,asset,price
+data/merchants.yaml     optional: one name per shop, with the spellings that mean it
 data/ledger/yyyy/mm.jsonl  one transaction per line; lines sum to 0
 imports/                raw exports + one mapping per source app
 imports/statements/     optional: your banks' statement PDFs, unlocked, <card>/<YYYY-MM>.pdf
@@ -94,6 +97,47 @@ and earned this statement period, next to your available credit, due date and bu
 - **Copy a card's terms once:** `card_terms_from_openwallet` shows OpenWallet's cashback rules shaped like your own
   terms. You map them to your categories and save them with `set_card_details` (preview, then your go). From then on the
   card's terms are yours, and turning OpenWallet off changes nothing.
+
+### Merchants: where the money goes
+
+A transaction can carry `merchant: Shopee` next to its note: the shop or service, not the bank or card. Through chat
+("woori shopee 200k") the AI sets it for you, using a spelling you already used (`rules` lists your top merchants).
+Then `report` with `by: merchant` shows where you spend (spending with no merchant is listed as "(no merchant)", so you
+see the gap), `merchant: Kingfood` with `by: month` gives one shop by month, and `transactions` takes a `merchant`
+filter. The dashboard has a "Where you spend" widget (`by_merchant`, add it with `add_widget`). Card cashback merchant
+rules read the same field.
+
+Names are kept as you write them (accents and case are ignored when grouping). To fold spellings into one name, add the
+optional `data/merchants.yaml`; `check` warns when an alias is used twice:
+
+```yaml
+- { name: Kingfood, aliases: [kingfoodmart, "king food"] }
+- { name: Shopee, aliases: [shopee vn] }
+```
+
+### Gold and silver
+
+Gold, silver, funds and stocks are accounts that hold a quantity of an asset (`type: gold` / `silver` / `fund`...).
+Make one asset per kind (`unit` is whatever you count in: `chỉ`, `gram`, `lượng`; the code never converts units) and one
+account per place you keep it, for example **Tikop digital gold** and **physical gold**, both on the same asset.
+
+- **Buy:** from your bank account, with `qty` on the holding line ("bought 2 chỉ for 18.2m"); the amount is what you paid.
+- **Today's price:** tell the chat ("gold is 9.1m a chỉ") and it previews `add_price`: the price one unit would sell
+  for today. It is kept with its date; `prices` lists the history. A price older than 7 days is flagged stale.
+- **Profit and loss:** `accounts` and `net_worth` give each holding's quantity, average cost, latest price (with its
+  date), value, gain and gain %. The "Gold & investments" widget (`holdings`) shows the same on the dashboard.
+- **Physical gold from Tikop:** `move_holding` moves a quantity between two accounts of the same asset at cost (no cash,
+  no gain).
+- **Sell:** `sell_holding` takes the quantity out at the account's average cost, puts the proceeds in your bank account
+  and books the difference as gain (or loss) in `investment-gain` (or `interest`; created if you have neither).
+
+Prices are typed by you; there is no price source, and nothing outside your repo is asked.
+
+### Loading notes
+
+The dashboard files are cached for a year (their names change with each release), a service worker keeps them on your
+phone, and the last Home data is shown at once while the fresh data loads ("updating…"). Nothing about your money is
+cached by the service worker; the last Home answer is kept in your browser's local storage and cleared when you sign out.
 
 ### Card cashback terms
 

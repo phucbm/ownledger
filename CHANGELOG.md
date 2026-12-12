@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.0 (2026-12-12)
+
+Fast dashboard, spend by merchant, gold and silver (plan 007). Data format stays 1; every new field is optional.
+
+- **Faster, never white:** `/static/*` is cached for a year (immutable); `index.html` holds a loading shell and the
+  theme colour, so the home-screen bookmark opens on the app colour; a service worker keeps the app files (never
+  `/api` or sign-in); the last Home data is shown at once and refreshed behind ("updating…"); Home's data is asked for
+  together with `me`; the Worker remembers the branch head for 5 seconds, so a burst of API calls costs one GitHub request.
+- **Merchant:** `merchant` on a transaction (`add_transaction`, `edit_transaction`, `batch`), optional
+  `data/merchants.yaml` (names and aliases, `check` warns on duplicates), `rules` lists your top merchants and tells the
+  AI to set the shop, not the bank. `report` has `by: merchant` and a `merchant` filter, `transactions` a `merchant`
+  filter, the search finds merchants. New widget `by_merchant` ("Where you spend").
+- **Gold and silver:** holdings show average cost, gain, gain % and the price's date (stale after 7 days) in
+  `accounts`, `net_worth` and the API; new tools `prices` (history), `sell_holding` (gain at average cost) and
+  `move_holding` (same asset between accounts, at cost); `silver` account type; new widget `holdings` ("Gold &
+  investments"). Prices stay manual: `add_price`.
+- Test fix: the connector test no longer depends on today's date.
+
 ## 2.4.2 (2026-11-27)
 
 - **Card budgets hides cards not in use** (card record `status: inactive` or `locked`, as well as `cancelled`), and
