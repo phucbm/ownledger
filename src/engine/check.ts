@@ -5,6 +5,7 @@ import { typeDef } from "./registry.js";
 import { FORMAT, type Issue, type Ledger } from "./types.js";
 import { checkDashboards } from "./dashboard.js";
 import { todayIn } from "./dates.js";
+import { checkMerchants } from "./merchants.js";
 import { MODULES } from "../modules/index.js";
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -21,7 +22,7 @@ export interface CheckResult {
 export function checkFiles(files: FileMap): CheckResult {
   const { ledger, issues } = loadLedger(files);
   const asOf = todayIn();
-  const all = [...issues, ...checkLedger(ledger), ...checkDashboards(files, ledger)];
+  const all = [...issues, ...checkLedger(ledger), ...checkMerchants(ledger), ...checkDashboards(files, ledger)];
   for (const m of MODULES) if (m.check && m.on(ledger, asOf, files)) all.push(...m.check(ledger, files));
   const errors = all.filter((i) => i.level === "error");
   const warnings = all.filter((i) => i.level === "warning");

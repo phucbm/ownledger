@@ -78,6 +78,8 @@ export interface SimpleTx {
   time?: string | null;
   note?: string;
   who?: string | null;
+  /** Where it was spent (the shop), e.g. Shopee. Empty string on an edit clears it. */
+  merchant?: string | null;
   event?: string | null;
   tags?: string[];
   plan?: string | null;
@@ -126,6 +128,7 @@ function buildAdd(t: SimpleTx, meta?: WriteMeta): Built {
     ...(t.time ? { time: t.time } : {}),
     note: t.note ?? "",
     ...(t.who ? { who: t.who } : {}),
+    ...(t.merchant?.trim() ? { merchant: t.merchant.trim().replace(/\s+/g, " ") } : {}),
     ...(t.event ? { event: t.event } : {}),
     ...(t.tags?.length ? { tags: t.tags } : {}),
     ...(t.plan ? { plan: t.plan } : {}),
@@ -154,6 +157,11 @@ function buildEdit(files: FileMap, id: string, patch: Partial<SimpleTx>, meta?: 
   const next: Transaction = { ...old };
   for (const k of ["date", "time", "note", "who", "event", "tags", "plan"] as const) {
     if (patch[k] !== undefined) (next as Record<string, unknown>)[k] = patch[k];
+  }
+  if (patch.merchant !== undefined) {
+    const m = (patch.merchant ?? "").trim().replace(/\s+/g, " ");
+    if (m) next.merchant = m;
+    else delete next.merchant;
   }
   if (patch.lines || patch.amount || patch.kind || patch.account || patch.category || patch.to_account) {
     next.lines = linesOf({ ...simpleOf(old, files), ...patch } as SimpleTx);

@@ -199,7 +199,7 @@ export function queryTransactions(l: Ledger, q: TxQuery): { total: number; items
     if (q.min !== undefined && size < q.min) continue;
     if (q.max !== undefined && size > q.max) continue;
     if (text) {
-      const hay = fold([t.note, t.who, t.event, ...(t.tags ?? []), ...t.lines.map((ln) => ln.note)].filter(Boolean).join(" "));
+      const hay = fold([t.note, t.who, t.merchant, t.event, ...(t.tags ?? []), ...t.lines.map((ln) => ln.note)].filter(Boolean).join(" "));
       if (!hay.includes(text)) continue;
     }
     hits.push(t);

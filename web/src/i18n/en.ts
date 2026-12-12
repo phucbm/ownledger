@@ -203,6 +203,7 @@ export const en: Dict = {
   "tx.emptyFiltered": "No transaction matches this filter.",
   "tx.balanceCol": "Balance after each transaction",
   "tx.lines": "Lines",
+  "tx.merchant": "Where",
   "tx.who": "Who",
   "tx.event": "Event",
   "tx.tags": "Tags",

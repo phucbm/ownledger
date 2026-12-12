@@ -61,6 +61,7 @@ export function TxDetails({ tx, names, account, Header = "div", Title = "h2", De
         </ul>
       </section>
       <dl className="divide-y">
+        {tx.merchant && <Row label={t("tx.merchant")}>{tx.merchant}</Row>}
         {tx.who && <Row label={t("tx.who")}>{tx.who}</Row>}
         {tx.event && <Row label={t("tx.event")}>{tx.event}</Row>}
         {tx.tags && tx.tags.length > 0 && <Row label={t("tx.tags")}>{tx.tags.map((g) => `#${g}`).join(" ")}</Row>}

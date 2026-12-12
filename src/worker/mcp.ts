@@ -5,6 +5,7 @@ import { accountValues } from "../engine/balances.js";
 import { flattenCategories, SYSTEM_CATEGORIES } from "../engine/categories.js";
 import { addMonths, todayIn } from "../engine/dates.js";
 import { netWorth, netWorthSeries } from "../engine/networth.js";
+import { topMerchants } from "../engine/merchants.js";
 import { typeDef } from "../engine/registry.js";
 import { queryTransactions, report, type GroupBy } from "../engine/reports.js";
 import { cards, deposits, planStatus, plansDue, today } from "../engine/schedules.js";
@@ -45,6 +46,7 @@ function compactTx(t: Transaction) {
     ...(t.time ? { time: t.time } : {}),
     note: t.note ?? "",
     ...(t.who ? { who: t.who } : {}),
+    ...(t.merchant ? { merchant: t.merchant } : {}),
     ...(t.event ? { event: t.event } : {}),
     ...(t.tags?.length ? { tags: t.tags } : {}),
     ...(t.plan ? { plan: t.plan } : {}),
@@ -73,6 +75,7 @@ const txFields = {
   category: z.string().optional().describe("category path, e.g. food/eating-out"),
   lines: z.array(lineSchema).optional().describe("full form: balanced lines (sum 0); for splits, assets with qty, etc."),
   who: z.string().optional(),
+  merchant: z.string().optional().describe("where it was spent: the shop or service the owner names (Shopee, Kingfood, Grab), not the bank or the card. Reuse the spelling in rules.merchants. On an edit, an empty string clears it."),
   event: z.string().optional(),
   tags: z.array(z.string()).optional(),
   plan: z.string().optional().describe("plan id this pays (instalment, loan, premium)"),
@@ -168,6 +171,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
         "Amounts are positive whole numbers in the base currency in the simple form; lines are signed and sum to 0.",
         "Moves between the owner's accounts (card payments, savings, investments, loans) are transfers, never expense or income.",
         "Correct a mistake with edit_transaction or void_transaction; never add a reversing entry unless asked.",
+        "Where: when the owner names a shop or service (\"woori shopee 200k\", \"grab 85k\"), set merchant to that shop (Shopee, Grab), never the bank or card; when they don't say, leave merchant out. Reuse an existing spelling from merchants below.",
         "Every add_/edit_/void_transaction needs reason: one line saying what the owner asked, close to their own words (it is kept on the transaction and in the commit).",
       ],
       base: s.ledger.meta.base,
@@ -177,6 +181,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
         system: Object.entries(SYSTEM_CATEGORIES).map(([k, v]) => `${k}: ${v.en}`),
       },
       accounts: s.ledger.accounts.filter((a) => !a.closed).map((a) => `${a.id}: ${a.name} (${a.type})`),
+      merchants: topMerchants(s.ledger, 20).map((m) => m.name),
       pool: poolRule(s.files, s.ledger),
     };
   }));

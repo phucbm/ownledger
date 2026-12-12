@@ -10,7 +10,7 @@ export function TxRow({ tx, names, account, onOpen, selected, balance, showBalan
   const { t } = useI18n();
   const v = viewTx(tx, names, account);
   const title = v.kind === "transfer" ? t("tx.transfer") : names.category(v.category);
-  const under = [v.kind === "transfer" && (v.from.length || v.to.length) ? `${v.from.join(", ") || "?"} → ${v.to.join(", ") || "?"}` : null, tx.note, tx.who].filter(Boolean).join(" · ");
+  const under = [v.kind === "transfer" && (v.from.length || v.to.length) ? `${v.from.join(", ") || "?"} → ${v.to.join(", ") || "?"}` : null, tx.merchant, tx.note, tx.who].filter(Boolean).join(" · ");
   const body = (
     <>
       <CategoryIcon category={v.category} name={title} transfer={v.kind === "transfer"} />

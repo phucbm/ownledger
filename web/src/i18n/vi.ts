@@ -203,6 +203,7 @@ export const vi: Dict = {
   "tx.emptyFiltered": "Không có giao dịch nào khớp bộ lọc này.",
   "tx.balanceCol": "Số dư sau giao dịch",
   "tx.lines": "Các dòng",
+  "tx.merchant": "Ở đâu",
   "tx.who": "Người",
   "tx.event": "Sự kiện",
   "tx.tags": "Thẻ",

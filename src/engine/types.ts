@@ -72,6 +72,8 @@ export interface Transaction {
   note?: string;
   tags?: string[];
   who?: string | null;
+  /** Where the money went (Shopee, Kingfood...), as the owner says it; `data/merchants.yaml` can fold aliases. */
+  merchant?: string;
   event?: string | null;
   plan?: string | null;
   void?: boolean;
@@ -131,6 +133,8 @@ export interface Ledger {
   plans: Plan[];
   budgets: Budget[];
   prices: Price[];
+  /** data/merchants.yaml (optional). */
+  merchants?: { name: string; aliases?: string[] }[];
   /** All transactions, sorted by date, time, then file order. Includes void ones. */
   transactions: Transaction[];
   /** Which file each transaction came from (for check messages). */

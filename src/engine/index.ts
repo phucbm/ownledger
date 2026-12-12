@@ -15,4 +15,5 @@ export * from "./insights.js";
 export * from "./features.js";
 export * from "./attention.js";
 export * from "./dashboard.js";
+export * from "./merchants.js";
 export { MODULES, moduleByName } from "../modules/index.js";

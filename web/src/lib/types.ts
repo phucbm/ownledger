@@ -204,6 +204,7 @@ export interface Tx {
   note?: string;
   tags?: string[];
   who?: string | null;
+  merchant?: string;
   event?: string | null;
   plan?: string | null;
   void?: boolean;

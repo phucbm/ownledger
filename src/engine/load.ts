@@ -1,4 +1,5 @@
 import { parse as parseYaml } from "yaml";
+import { parseMerchants } from "./merchants.js";
 import { MODULES } from "../modules/index.js";
 import type { Account, Asset, Budget, CategoriesFile, Issue, Ledger, Meta, Plan, Price, Transaction } from "./types.js";
 
@@ -90,6 +91,8 @@ export function loadLedger(files: FileMap): { ledger: Ledger; issues: Issue[] } 
   const budgets = yamlFile<Budget[]>(files, PATHS.budgets, [], issues);
   const prices = files[PATHS.prices] !== undefined ? parsePricesCsv(files[PATHS.prices]!, issues) : [];
 
+  const merchants = parseMerchants(files, issues);
+
   const transactions: Transaction[] = [];
   const txFile = new Map<string, string>();
   const ledgerFiles = Object.keys(files)
@@ -130,6 +133,7 @@ export function loadLedger(files: FileMap): { ledger: Ledger; issues: Issue[] } 
       plans: asArray<Plan>(plans, PATHS.plans),
       budgets: asArray<Budget>(budgets, PATHS.budgets),
       prices,
+      ...(merchants.length ? { merchants } : {}),
       transactions,
       txFile,
     },
