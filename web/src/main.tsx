@@ -10,8 +10,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
 import { I18nProvider } from "@/i18n";
-import { queryClient } from "@/lib/api";
+import { api, queryClient } from "@/lib/api";
 import "./index.css";
+
+// Ask for Home's data at the same moment as `me` (the page only mounts after `me`, which used to make them run one after the other).
+void queryClient.prefetchQuery({ queryKey: ["home"], queryFn: () => api("home") }).catch(() => undefined);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

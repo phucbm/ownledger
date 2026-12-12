@@ -12,6 +12,54 @@ export interface DataSource {
   blob(sha: string, path: string): Promise<Response | null>;
   commit(baseSha: string, files: CommitFile[], message: string): Promise<string>;
   label: string;
+  /** The branch head, never from the short memory (used right before a write). Absent: `head()` is already fresh. */
+  freshHead?(): Promise<string>;
+}
+
+/** How long a burst of API calls shares one answer to "what is the branch head?" (one GitHub request instead of many). */
+export const HEAD_TTL_MS = 5000;
+const heads = new Map<string, { sha: string; at: number; pending?: Promise<string> }>();
+
+/**
+ * `src` with the branch head remembered in the isolate for a few seconds, and reset to the new commit right after
+ * a commit this Worker makes. Writes still check the real head (`freshHead`) and GitHub refuses a moved branch.
+ */
+export function withHeadCache(src: DataSource, ttl = HEAD_TTL_MS, now: () => number = Date.now): DataSource {
+  const key = src.label;
+  const load = (): Promise<string> => {
+    const p = src.head().then(
+      (sha) => {
+        heads.set(key, { sha, at: now() });
+        return sha;
+      },
+      (e) => {
+        heads.delete(key);
+        throw e;
+      },
+    );
+    heads.set(key, { sha: "", at: 0, pending: p });
+    return p;
+  };
+  return {
+    ...src,
+    head: () => {
+      const h = heads.get(key);
+      if (h?.pending) return h.pending; // a lookup is already running: share it
+      if (h && now() - h.at < ttl) return Promise.resolve(h.sha);
+      return load();
+    },
+    freshHead: () => load(),
+    commit: async (base, files, message) => {
+      const sha = await src.commit(base, files, message);
+      heads.set(key, { sha, at: now() });
+      return sha;
+    },
+  };
+}
+
+/** Forget remembered heads (tests). */
+export function resetHeadCache() {
+  heads.clear();
 }
 
 export function githubSource(env: Env): DataSource {
@@ -49,7 +97,7 @@ export function devSource(env: Env): DataSource {
 }
 
 export function sourceFor(env: Env): DataSource {
-  return env.DEV_DATA_URL ? devSource(env) : githubSource(env);
+  return withHeadCache(env.DEV_DATA_URL ? devSource(env) : githubSource(env));
 }
 
 export interface Snapshot {
@@ -116,7 +164,7 @@ export async function takePending(env: Env, fp: string): Promise<Pending | null>
 export async function applyPending(env: Env, src: DataSource, fp: string): Promise<{ sha: string; message: string; summary: string[] }> {
   const p = await env.OAUTH_KV.get<Pending>(PENDING + fp, "json");
   if (!p) throw new Error("no such preview (it expires after an hour, and works once). Preview again.");
-  const head = await src.head();
+  const head = await (src.freshHead ?? src.head)();
   if (head !== p.baseSha) {
     await env.OAUTH_KV.delete(PENDING + fp);
     const { MainMovedError } = await import("./github.js");

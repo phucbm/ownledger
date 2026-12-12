@@ -111,7 +111,7 @@ Stop only if: files this plan edits have uncommitted changes from someone else (
 - [x] 2. Loading shell (inline-style skeleton in #root, theme-color + standalone meta)
 - [x] 3. Last data at once (web/src/lib/persist.ts: `me` + `home` in localStorage as stale data; "updating…" mark on Home; cleared on 401 and sign-out)
 - [x] 4. Service worker (web/public/sw.js, cache name stamped per build by a vite plugin; sw.js `no-cache` in `_headers`; served from assets like any file)
-- [ ] 5. Head cache + Home calls
+- [x] 5. Head cache + Home calls (withHeadCache in store.ts, 5 s, reset on own commit, `freshHead` before applying a preview; 5 tests. Home calls counted in code: `/api/home` already exists and serves all core widgets, so Home = 2 calls (`me`, `home`), plus 1 per widget of type cards/cashback/chart/account/by_category/deposits/upcoming in the layout. Before: me then home in series; after: both start at boot in parallel (prefetch). No new endpoint, plan condition not met)
 - [ ] 6. Merchant field
 - [ ] 7. Spend by merchant
 - [ ] 8. Gold/silver
