@@ -1,6 +1,6 @@
 # 007: Fast dashboard, spend by merchant, gold and silver holdings
 
-Written: 2026-12-12. Status: Approved 2026-12-12
+Written: 2026-12-12. Status: Done 2026-12-12
 Depends on: none
 Related: plan 003 (dashboard), plan 006 (merchant rules in cashback terms)
 
@@ -115,7 +115,7 @@ Stop only if: files this plan edits have uncommitted changes from someone else (
 - [x] 6. Merchant field (src/engine/merchants.ts; merchant on add/edit/batch + MCP schemas; rules text + rules.merchants; web has no add/edit form so only shown in the tx panel and row; search text includes merchant)
 - [x] 7. Spend by merchant (report by=merchant + merchant filter in engine, MCP report/transactions and API; `by_merchant` widget; Transactions page gets a merchant filter chip; widget not added to any layout; MCP report defaults kind=expense for by=merchant)
 - [x] 8. Gold/silver (holdings.ts: avg_cost, gain, gain_pct, price_date, stale_price on accounts/net_worth/API `holdings`; MCP `prices`, `sell_holding`, `move_holding` (the plain transfer form cannot carry qty); `silver` type; `holdings` widget; gain category = investment-gain, else interest, else created)
-- [ ] 9. Docs, release, deploy
+- [x] 9. Docs, release, deploy (v2.5.0 released, CI published, my-money `ownledger 2.5.0` deployed and pushed (rebased over the connector's newer data commits). Live: `/static/*` `cache-control: public, max-age=31536000, immutable` (was max-age=0, must-revalidate); index.html has the shell; `/sw.js` 200, no-cache. Home API calls: 2 (me, home), now started together instead of in series; head lookups: 1 GitHub request per 5 s burst instead of 1 per API call)
 
 Decisions taken by the rules:
 - Step 3 stale mark: shown when Home's data came from the saved copy (`dataUpdatedAt === 0`) and a refresh is running; sign-out clears the copy through the form's submit, 401 clears it in the query cache.
