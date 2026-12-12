@@ -55,7 +55,7 @@ export default function Home() {
   const me = useMe().data;
   const homeQ = useHome();
   // the last saved answer is on screen while the fresh one loads
-  const updating = homeQ.isFetching && homeQ.dataUpdateCount === 0 && homeQ.data !== undefined;
+  const updating = homeQ.isFetching && homeQ.dataUpdatedAt === 0 && homeQ.data !== undefined;
   const widgets = me?.dashboard?.widgets ?? [];
   const empty = Boolean(me?.features?.empty);
   const [editing, setEditing] = useState(false);
