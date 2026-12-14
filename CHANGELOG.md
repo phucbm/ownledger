@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.0 (2026-12-14)
 
 - **Card state after every save:** when a write touches a credit card (add, edit, void, batch; an edit that moves a
   transaction off a card counts too), `apply` returns `cards_now`, one short entry per card: owed / limit, the
