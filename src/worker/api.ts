@@ -275,7 +275,8 @@ export async function api(req: Request, env: Env, source?: DataSource): Promise<
       case "import/apply": {
         if (req.method !== "POST") return json({ error: "POST" }, 405);
         const { preview_id } = (await req.json()) as { preview_id: string };
-        return json(await applyPending(env, src, preview_id));
+        const { sha, message, summary } = await applyPending(env, src, preview_id);
+        return json({ sha, message, summary });
       }
       case "batch": {
         // Preview many transaction adds/edits/voids as one change; POST batch/apply commits it (one commit).
@@ -290,7 +291,8 @@ export async function api(req: Request, env: Env, source?: DataSource): Promise<
       case "batch/apply": {
         if (req.method !== "POST") return json({ error: "POST" }, 405);
         const { preview_id } = (await req.json()) as { preview_id: string };
-        return json(await applyPending(env, src, preview_id));
+        const { sha, message, summary } = await applyPending(env, src, preview_id);
+        return json({ sha, message, summary });
       }
       case "grants": {
         if (req.method === "DELETE") {

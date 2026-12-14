@@ -10,7 +10,7 @@ import { topMerchants } from "../engine/merchants.js";
 import { typeDef } from "../engine/registry.js";
 import { queryTransactions, report, type GroupBy } from "../engine/reports.js";
 import { cards, deposits, planStatus, plansDue, today } from "../engine/schedules.js";
-import type { Transaction } from "../engine/types.js";
+import type { Ledger, Transaction } from "../engine/types.js";
 import type { Env, Props } from "./env.js";
 import { MainMovedError } from "./github.js";
 import { applyPending, savePending, snapshot, sourceFor, type DataSource } from "./store.js";
@@ -34,11 +34,56 @@ const fail = (msg: string): Result => ({ content: [{ type: "text", text: msg }],
 
 const INSTRUCTIONS = `ownledger: the owner's personal finance ledger, kept in their private GitHub repo.
 Amounts are whole numbers in the base currency (see about). Answers are computed here; never add up raw rows yourself when a tool computes it.
-Writes: the add_/edit_/void_/set_/remove_ tools and batch only PREVIEW. Show the owner the preview (what, amounts, accounts), wait for their explicit go, then call apply with the preview_id. Never invent an amount, date, account or category: ask. Call rules once before the first write. For more than ~3 transaction writes at once, use batch: one preview, one go, one commit.
+Writes: the add_/edit_/void_/set_/remove_ tools and batch only PREVIEW. Show the owner the preview (what, amounts, accounts), wait for their explicit go, then call apply with the preview_id. When apply returns cards_now (the write touched a credit card), summarize each card's state for the owner. Never invent an amount, date, account or category: ask. Call rules once before the first write. For more than ~3 transaction writes at once, use batch: one preview, one go, one commit.
 Dashboard: when the owner asks to "track", "watch" or "put on my dashboard" something, offer a widget (add_widget), using the categories and accounts from rules.
 Cards: for "which card should I use", call best_card; statements, cashback and fee waivers come from cards and card_statement. "How much more on each card" / "last day to spend": cards gives each group's room and the last safe day (statement date − the card's post margin). To set a card's cashback terms from OpenWallet, call card_terms_from_openwallet, check them with the owner, then set_card_details.`;
+const CARDS_AFTER_SAVE =
+  "Saved. Now give the owner one short line per card in cards_now: owed / limit, the statement's amount to pay and due date (or paid), budget left per cashback group, and the last safe day. If budget_left is \"no terms\", say so; never invent a budget.";
 const OPENWALLET_LINE = `
 best_card also asks OpenWallet (an outside card catalog the owner turned on) for cards without the owner's own cashback terms: give it the amount and a merchant or kind. It gets those cards' product names, the purchase and their spend this period. Quote OpenWallet's figures with its date and link (source: openwallet); unknown is not 0. If a card is in not_matched, say so and how to fix it.`;
+
+/** Every card's state, as the cards tool shows it. */
+function cardViews(l: Ledger, asOf: string, opts: { includeClosed?: boolean } = {}) {
+  const per = new Map(cards(l, asOf).map((x) => [x.account, x]));
+  return cardList(l, asOf, { includeClosed: opts.includeClosed })
+    .map((c) => ({
+      account: c.account,
+      name: c.name,
+      owed: c.owed,
+      limit: c.limit ?? (c.limitAtLeast ? `at least ${c.limitAtLeast} (most ever owed; limit not set)` : null),
+      last_statement: c.last ? { date: c.last.close, amount_due: c.last.amountDue, paid: c.last.paid, to_pay: c.last.toPay, due: c.last.due, status: c.last.status, ...(c.last.bank !== null ? { bank: c.last.bank, diff: c.last.bankDiff } : {}) } : null,
+      this_period: c.current ? { from: c.current.from, purchases: c.current.purchases } : null,
+      cashback: c.cashback
+        ? {
+            spend: c.cashback.spend, expected: c.cashback.expected, cap_left: c.cashback.capLeft, min_met: c.cashback.minMet, need_for_min: c.cashback.needForMin,
+            ...(c.cashback.safeUntil ? { closes_on: c.cashback.closesOn, safe_until: c.cashback.safeUntil, days_left: c.cashback.daysLeft } : {}),
+            ...(c.cashback.groups.some((g) => g.cap !== null) ? { groups: c.cashback.groups.map((g) => ({ label: g.label, rate: g.rate, spend: g.spend, earned: g.earned, cap: g.cap, room: g.room, ...(g.inStore ? { in_store: true } : {}) })) } : {}),
+            ...(c.cashback.roomSpend != null ? { room_spend: c.cashback.roomSpend, ...(c.cashback.roomEstimate ? { room_estimate: true } : {}) } : {}),
+            ...(c.cashback.earnLeft != null ? { earn_left: c.cashback.earnLeft } : {}),
+            ...(c.cashback.incomplete ? { note: "some rates not set" } : {}),
+          }
+        : null,
+      ...(c.safe ? { safe_until: c.safe.safeUntil, safe_days_left: c.safe.daysLeft } : {}),
+      ...(c.points ? { points: { balance: c.points.balance, pending: c.points.pending, redeem_min: c.points.redeemMin, can_redeem: c.points.canRedeem, expiring: c.points.lots.filter((x) => x.expires).slice(0, 3), expired: c.points.expired } } : {}),
+      ...(c.bank ? { bank: c.bank } : {}),
+      ...(per.get(c.account)?.product ? { product: per.get(c.account)!.product } : {}),
+      ...(per.get(c.account) ? { period: (({ from, to, spent, refunds, byCategory, cashback }) => ({ from, to, spent, refunds, by_category: byCategory, cashback_booked: cashback }))(per.get(c.account)!.period) } : {}),
+      fee_waiver: feeWaiver(l, c.account, asOf),
+      ...(c.missing.length ? { missing: c.missing } : {}),
+    }));
+}
+
+/** The short state apply returns for each card a write touched: owed, what to pay and when, budget left per group, last safe day. */
+function cardBrief(l: Ledger, asOf: string, only: string[]) {
+  return cardList(l, asOf).filter((c) => only.includes(c.account)).map((c) => ({
+    name: c.name,
+    owed: c.owed,
+    limit: c.limit ?? null,
+    statement: c.last ? (c.last.toPay > 0 ? { to_pay: c.last.toPay, due: c.last.due } : "paid") : null,
+    budget_left: c.cashback ? c.cashback.groups.filter((g) => g.room !== null).map((g) => ({ group: g.label, room: g.room })) : "no terms",
+    ...(c.safe ? { safe_until: c.safe.safeUntil } : {}),
+  }));
+}
 
 function compactTx(t: Transaction) {
   return {
@@ -117,9 +162,14 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
   const preview = async (build: (files: Record<string, string>) => A.Planned, show = 20) => {
     const s = await snap();
     const p = build(s.files);
-    const id = await savePending(env, { baseSha: s.sha, files: p.files, message: p.message, summary: p.summary, created: new Date().toISOString() });
-    const shown: unknown[] = [];
     const all = [...(p.change.addTransactions ?? []), ...(p.change.replaceTransactions ?? [])];
+    // cards on either side of the change (an edit can move a transaction off a card)
+    const replaced = new Set((p.change.replaceTransactions ?? []).map((t) => t.id));
+    const before = s.ledger.transactions.filter((t) => replaced.has(t.id));
+    const touched = new Set([...all, ...before].flatMap((t) => t.lines.map((x) => x.account).filter((a): a is string => !!a)));
+    const cardIds = s.ledger.accounts.filter((a) => a.type === "credit_card" && touched.has(a.id)).map((a) => a.id);
+    const id = await savePending(env, { baseSha: s.sha, files: p.files, message: p.message, summary: p.summary, created: new Date().toISOString(), ...(cardIds.length ? { cards: cardIds } : {}) });
+    const shown: unknown[] = [];
     for (const t of all.slice(0, show)) shown.push(compactTx(t));
     const b = p as Partial<A.BatchPlanned>;
     return {
@@ -312,33 +362,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
 
   server.registerTool("cards", { description: "Credit cards: owed, limit, last statement (to pay, due, paid or not), cashback this period (groups with earned / cap / room = more spend still paid for, the last safe day to spend so it lands on this statement), points held, this statement period (spent by category, refunds, cashback booked), product name, annual fee waiver, terms still missing.", inputSchema: z.object({ date: z.string().optional(), include_closed: z.boolean().optional() }), annotations: ro }, wrap(async ({ date, include_closed }) => {
     const s = await snap();
-    const asOf = date ?? now();
-    const per = new Map(cards(s.ledger, asOf).map((x) => [x.account, x]));
-    return cardList(s.ledger, asOf, { includeClosed: include_closed }).map((c) => ({
-      account: c.account,
-      name: c.name,
-      owed: c.owed,
-      limit: c.limit ?? (c.limitAtLeast ? `at least ${c.limitAtLeast} (most ever owed; limit not set)` : null),
-      last_statement: c.last ? { date: c.last.close, amount_due: c.last.amountDue, paid: c.last.paid, to_pay: c.last.toPay, due: c.last.due, status: c.last.status, ...(c.last.bank !== null ? { bank: c.last.bank, diff: c.last.bankDiff } : {}) } : null,
-      this_period: c.current ? { from: c.current.from, purchases: c.current.purchases } : null,
-      cashback: c.cashback
-        ? {
-            spend: c.cashback.spend, expected: c.cashback.expected, cap_left: c.cashback.capLeft, min_met: c.cashback.minMet, need_for_min: c.cashback.needForMin,
-            ...(c.cashback.safeUntil ? { closes_on: c.cashback.closesOn, safe_until: c.cashback.safeUntil, days_left: c.cashback.daysLeft } : {}),
-            ...(c.cashback.groups.some((g) => g.cap !== null) ? { groups: c.cashback.groups.map((g) => ({ label: g.label, rate: g.rate, spend: g.spend, earned: g.earned, cap: g.cap, room: g.room, ...(g.inStore ? { in_store: true } : {}) })) } : {}),
-            ...(c.cashback.roomSpend != null ? { room_spend: c.cashback.roomSpend, ...(c.cashback.roomEstimate ? { room_estimate: true } : {}) } : {}),
-            ...(c.cashback.earnLeft != null ? { earn_left: c.cashback.earnLeft } : {}),
-            ...(c.cashback.incomplete ? { note: "some rates not set" } : {}),
-          }
-        : null,
-      ...(c.safe ? { safe_until: c.safe.safeUntil, safe_days_left: c.safe.daysLeft } : {}),
-      ...(c.points ? { points: { balance: c.points.balance, pending: c.points.pending, redeem_min: c.points.redeemMin, can_redeem: c.points.canRedeem, expiring: c.points.lots.filter((x) => x.expires).slice(0, 3), expired: c.points.expired } } : {}),
-      ...(c.bank ? { bank: c.bank } : {}),
-      ...(per.get(c.account)?.product ? { product: per.get(c.account)!.product } : {}),
-      ...(per.get(c.account) ? { period: (({ from, to, spent, refunds, byCategory, cashback }) => ({ from, to, spent, refunds, by_category: byCategory, cashback_booked: cashback }))(per.get(c.account)!.period) } : {}),
-      fee_waiver: feeWaiver(s.ledger, c.account, asOf),
-      ...(c.missing.length ? { missing: c.missing } : {}),
-    }));
+    return cardViews(s.ledger, date ?? now(), { includeClosed: include_closed });
   }));
 
   server.registerTool(
@@ -774,7 +798,14 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
     },
     wrap(async ({ preview_id }) => {
       const r = await applyPending(env, src, preview_id);
-      return { done: true, commit: r.sha.slice(0, 12), message: r.message, changed: r.summary };
+      const cardsNow = r.cards.length ? cardBrief(r.ledger, now(), r.cards) : [];
+      return {
+        done: true,
+        commit: r.sha.slice(0, 12),
+        message: r.message,
+        changed: r.summary,
+        ...(cardsNow.length ? { cards_now: cardsNow, next: CARDS_AFTER_SAVE } : {}),
+      };
     }),
   );
 

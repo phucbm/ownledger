@@ -139,6 +139,8 @@ export interface Pending {
   message: string;
   summary: string[];
   created: string;
+  /** credit cards the write touches: apply reports their state after the commit */
+  cards?: string[];
 }
 
 const PENDING = "ownledger:pending:";
@@ -161,7 +163,7 @@ export async function takePending(env: Env, fp: string): Promise<Pending | null>
   return p;
 }
 
-export async function applyPending(env: Env, src: DataSource, fp: string): Promise<{ sha: string; message: string; summary: string[] }> {
+export async function applyPending(env: Env, src: DataSource, fp: string): Promise<{ sha: string; message: string; summary: string[]; cards: string[]; ledger: Ledger }> {
   const p = await env.OAUTH_KV.get<Pending>(PENDING + fp, "json");
   if (!p) throw new Error("no such preview (it expires after an hour, and works once). Preview again.");
   const head = await (src.freshHead ?? src.head)();
@@ -180,5 +182,5 @@ export async function applyPending(env: Env, src: DataSource, fp: string): Promi
     p.message,
   );
   await env.OAUTH_KV.delete(PENDING + fp);
-  return { sha, message: p.message, summary: p.summary };
+  return { sha, message: p.message, summary: p.summary, cards: p.cards ?? [], ledger: r.ledger };
 }

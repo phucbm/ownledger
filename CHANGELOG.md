@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Card state after every save:** when a write touches a credit card (add, edit, void, batch; an edit that moves a
+  transaction off a card counts too), `apply` returns `cards_now`, one short entry per card: owed / limit, the
+  statement's amount to pay and due date (or paid), budget left per cashback group ("no terms" when it has none) and
+  the last safe day. The connector is told to sum it up in one line per card. The dashboard API's apply answers are unchanged.
+
 ## 2.5.1 (2026-12-12)
 
 Security updates, dev tools only (nothing in the Worker changes):

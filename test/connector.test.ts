@@ -104,6 +104,27 @@ describe("connector: AI-built widgets", () => {
   });
 });
 
+describe("connector: card state after a save", () => {
+  it("apply returns cards_now for the cards a write touches, and nothing for writes that touch none", async () => {
+    const w = world();
+    const p = await w.call("add_transaction", { date: "2026-10-21", kind: "expense", amount: 50000, account: "card", category: "food", note: "coffee", reason: "card coffee 50k" });
+    const a = await w.call("apply", { preview_id: p.preview_id });
+    expect(a.cards_now).toHaveLength(1);
+    expect(a.cards_now[0]).toMatchObject({ name: "Card", budget_left: "no terms" });
+    expect(Object.keys(a.cards_now[0])).toEqual(expect.arrayContaining(["owed", "limit", "statement"]));
+    expect(a.next).toMatch(/cards_now/);
+
+    const q = await w.call("add_transaction", { date: "2026-10-21", kind: "expense", amount: 20000, account: "cash", category: "food", note: "bread", reason: "cash bread 20k" });
+    const b = await w.call("apply", { preview_id: q.preview_id });
+    expect(b.cards_now).toBeUndefined();
+
+    // an edit that moves a transaction off the card still reports the card
+    const e = await w.call("edit_transaction", { id: "a2", account: "cash", reason: "paid cash, not card" });
+    const c = await w.call("apply", { preview_id: e.preview_id });
+    expect(c.cards_now.map((x: { name: string }) => x.name)).toEqual(["Card"]);
+  });
+});
+
 describe("connector: batch writes", () => {
   it("batch previews many ops as one change; apply makes one commit; trail has the batch's reason", async () => {
     const w = world();
