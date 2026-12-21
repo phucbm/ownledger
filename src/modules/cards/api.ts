@@ -2,7 +2,7 @@ import { addDays, todayIn } from "../../engine/dates.js";
 import { planStatus } from "../loans/engine.js";
 import type { ModuleApiCtx, ModuleApiResult } from "../api.js";
 import { cardList } from "./index.js";
-import { bestCard, cardValues, cashback, feeWaiver, interestFreeUntil, lineKind, statements } from "./statements.js";
+import { bestCard, cardValues, cashback, feeWaiver, interestFreeUntil, lineKind, postDateFor, statements } from "./statements.js";
 import { cardsData, recordFor, termsOf } from "./terms.js";
 import { flattenCategories } from "../../engine/categories.js";
 import { statementPdf } from "./files.js";
@@ -72,9 +72,16 @@ export function cardsApi(path: string, c: ModuleApiCtx): ModuleApiResult | Promi
     const st = statements(L, a.id, asOf).find((s) => s.close === close);
     if (!st) return { body: { error: "no such statement" }, status: 404 };
     const { map } = flattenCategories(L.categories);
+    const postOf = postDateFor(L, a.id);
+    const inside = (d: string) => d >= st.from && d <= st.close;
+    // made in the period or counted on it; moved: a late purchase (or a bank posted date) puts it on another statement
     const txs = L.transactions
-      .filter((t) => !t.void && t.date >= st.from && t.date <= st.close && t.lines.some((ln) => ln.account === a.id))
-      .map((t) => ({ ...t, kind: lineKind(t, a.id, map)?.kind ?? null }))
+      .filter((t) => !t.void && t.lines.some((ln) => ln.account === a.id) && (inside(t.date) || inside(postOf(t))))
+      .map((t) => {
+        const post = postOf(t);
+        const moved = post === t.date ? null : post > st.close ? "next" : post < st.from ? "earlier" : "here";
+        return { ...t, kind: lineKind(t, a.id, map)?.kind ?? null, ...(moved ? { moved, post } : {}) };
+      })
       .reverse();
     return { body: { statement: { ...st, pdf: !st.open && !!statementPdf(c.snap.files, a.id, st.close) }, transactions: txs } };
   }

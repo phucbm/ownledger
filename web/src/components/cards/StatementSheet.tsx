@@ -53,11 +53,17 @@ export function StatementSheet({ account, close, onClose }: { account: string; c
                 {s.cashback > 0 && <KV label={t("cards.k.cashback")}><Money amount={-s.cashback} /></KV>}
                 {s.payments > 0 && <KV label={t("cards.k.payment")}><Money amount={-s.payments} /></KV>}
                 <KV label={t("cards.closing")} className="font-medium"><Money amount={s.closing} /></KV>
+                {s.carried !== 0 && <KV label={t("cards.carried")}><Money amount={s.carried} /></KV>}
               </dl>
               <ul>
                 {data.transactions.map((tx) => (
                   <li key={tx.id} className="flex flex-col">
-                    {tx.kind && <span className="px-2 pt-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{t(`cards.k.${tx.kind}`)}</span>}
+                    {tx.kind && (
+                      <span className="px-2 pt-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                        {t(`cards.k.${tx.kind}`)}
+                        {tx.moved && <span className="normal-case tracking-normal text-warning"> · {t(tx.moved === "next" ? "cards.movedNext" : tx.moved === "here" ? "cards.movedHere" : "cards.movedEarlier")}</span>}
+                      </span>
+                    )}
                     <TxRow tx={tx} names={names} account={account} />
                   </li>
                 ))}

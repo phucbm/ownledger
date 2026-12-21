@@ -1,6 +1,6 @@
 import { addDays, daysBetween } from "../engine/dates.js";
 import type { ISODate, Ledger, Transaction } from "../engine/types.js";
-import { statements } from "../modules/cards/statements.js";
+import { postDateFor, statements } from "../modules/cards/statements.js";
 import type { StatementRow } from "./statement-rows.js";
 
 /**
@@ -19,6 +19,8 @@ export interface FiledStatement {
 export interface LedgerRow {
   id: string;
   date: ISODate;
+  /** the day it counts on for the statement (a late purchase: after the close; see postDate), when not its date */
+  post?: ISODate;
   amount: number; // on this card
   note: string;
   against: string; // the other lines' categories / accounts
@@ -82,9 +84,13 @@ export interface ReconcileResult {
 const DAYS = 7;
 
 function ledgerRows(l: Ledger, account: string, from: ISODate, to: ISODate): LedgerRow[] {
+  const postOf = postDateFor(l, account);
   return l.transactions
     .filter((t) => !t.void && t.date >= from && t.date <= to && t.lines.some((x) => x.account === account))
-    .map((t) => rowOf(t, account));
+    .map((t) => {
+      const post = postOf(t);
+      return { ...rowOf(t, account), ...(post !== t.date ? { post } : {}) };
+    });
 }
 
 function rowOf(t: Transaction, account: string): LedgerRow {
@@ -210,7 +216,7 @@ export function reconcile(l: Ledger, account: string, filed: FiledStatement[], a
   const covered = used.map((f) => byMonth.get(f.month)!).map((p) => [p.from, p.close] as const);
   const inside = (d: ISODate) => covered.some(([a, b]) => d >= a && d <= b);
   const isAdjust = (r: LedgerRow) => r.against.split(", ").includes("_adjust");
-  const left = openL().filter((r) => inside(r.date)).map(plainL);
+  const left = openL().filter((r) => inside(r.post ?? r.date)).map(plainL);
 
   // per month: the bank's figure against the ledger's
   let prev: number | null = null;
@@ -223,7 +229,7 @@ export function reconcile(l: Ledger, account: string, filed: FiledStatement[], a
     // owed by the close on the ledger's side but not yet on the bank's, minus the other way round
     let timing = 0;
     for (const g of kept) {
-      for (const r of g.r) if (r.date <= p.close) timing -= r.amount;
+      for (const r of g.r) if ((r.post ?? r.date) <= p.close) timing -= r.amount;
       for (const x of g.s) if (byMonth.get(x.month)!.close <= p.close) timing += x.amount;
     }
     const m: MonthResult = {

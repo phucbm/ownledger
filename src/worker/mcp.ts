@@ -22,7 +22,7 @@ import { series, type SeriesQuery } from "../engine/insights.js";
 import { yamlText } from "../engine/write.js";
 import { dashboardOf } from "./api.js";
 import { cardList } from "../modules/cards/index.js";
-import { cashback, closeOnOrAfter, feeWaiver, lineKind, nextClose, statements } from "../modules/cards/statements.js";
+import { cashback, closeOnOrAfter, feeWaiver, lineKind, nextClose, postDateFor, statements } from "../modules/cards/statements.js";
 import { cardsData, STATEMENTS_FILE, termsOf, recordFor, withBankAmounts } from "../modules/cards/terms.js";
 import { parse as parseYaml } from "yaml";
 import { bestCard, termsFromOpenWallet } from "./bestcard.js";
@@ -36,7 +36,7 @@ const INSTRUCTIONS = `ownledger: the owner's personal finance ledger, kept in th
 Amounts are whole numbers in the base currency (see about). Answers are computed here; never add up raw rows yourself when a tool computes it.
 Writes: the add_/edit_/void_/set_/remove_ tools and batch only PREVIEW. Show the owner the preview (what, amounts, accounts), wait for their explicit go, then call apply with the preview_id. When apply returns cards_now (the write touched a credit card), summarize each card's state for the owner. Never invent an amount, date, account or category: ask. Call rules once before the first write. For more than ~3 transaction writes at once, use batch: one preview, one go, one commit.
 Dashboard: when the owner asks to "track", "watch" or "put on my dashboard" something, offer a widget (add_widget), using the categories and accounts from rules.
-Cards: for "which card should I use", call best_card; statements, cashback and fee waivers come from cards and card_statement. "How much more on each card" / "last day to spend": cards gives each group's room and the last safe day (statement date − the card's post margin). To set a card's cashback terms from OpenWallet, call card_terms_from_openwallet, check them with the owner, then set_card_details.`;
+Cards: for "which card should I use", call best_card; statements, cashback and fee waivers come from cards and card_statement. "How much more on each card" / "last day to spend": cards gives each group's room and the last safe day (statement date − the card's post margin), with the statement date and its official due date. A card purchase made after the last safe day counts on the NEXT statement (its budget, cashback and due date) until the bank confirms it: when the owner says which statement the bank put it on, set posted (the bank's posting date) with edit_transaction; never move the transaction's date for that. To set a card's cashback terms from OpenWallet, call card_terms_from_openwallet, check them with the owner, then set_card_details.`;
 const CARDS_AFTER_SAVE =
   "Saved. Now give the owner one short line per card in cards_now: owed / limit, the statement's amount to pay and due date (or paid), budget left per cashback group, and the last safe day. If budget_left is \"no terms\", say so; never invent a budget.";
 const OPENWALLET_LINE = `
@@ -63,7 +63,14 @@ function cardViews(l: Ledger, asOf: string, opts: { includeClosed?: boolean } = 
             ...(c.cashback.incomplete ? { note: "some rates not set" } : {}),
           }
         : null,
-      ...(c.safe ? { safe_until: c.safe.safeUntil, safe_days_left: c.safe.daysLeft } : {}),
+      ...(c.safe
+        ? {
+            safe_until: c.safe.safeUntil, safe_days_left: c.safe.daysLeft,
+            // the open statement: its statement date and official due date; a purchase after safe_until counts on the next one
+            statement_date: c.safe.closesOn, due: c.safe.due, post_margin_days: c.safe.margin,
+            next_statement: { date: c.safe.nextClose, due: c.safe.nextDue, ...(c.current?.carried ? { counted_so_far: c.current.carried } : {}) },
+          }
+        : {}),
       ...(c.points ? { points: { balance: c.points.balance, pending: c.points.pending, redeem_min: c.points.redeemMin, can_redeem: c.points.canRedeem, expiring: c.points.lots.filter((x) => x.expires).slice(0, 3), expired: c.points.expired } } : {}),
       ...(c.bank ? { bank: c.bank } : {}),
       ...(per.get(c.account)?.product ? { product: per.get(c.account)!.product } : {}),
@@ -81,7 +88,7 @@ function cardBrief(l: Ledger, asOf: string, only: string[]) {
     limit: c.limit ?? null,
     statement: c.last ? (c.last.toPay > 0 ? { to_pay: c.last.toPay, due: c.last.due } : "paid") : null,
     budget_left: c.cashback ? c.cashback.groups.filter((g) => g.room !== null).map((g) => ({ group: g.label, room: g.room })) : "no terms",
-    ...(c.safe ? { safe_until: c.safe.safeUntil } : {}),
+    ...(c.safe ? { safe_until: c.safe.safeUntil, statement_date: c.safe.closesOn, due: c.safe.due } : {}),
   }));
 }
 
@@ -96,6 +103,7 @@ function compactTx(t: Transaction) {
     ...(t.event ? { event: t.event } : {}),
     ...(t.tags?.length ? { tags: t.tags } : {}),
     ...(t.plan ? { plan: t.plan } : {}),
+    ...(t.posted ? { posted: t.posted } : {}),
     ...(t.void ? { void: true } : {}),
     ...(t.trail?.length ? { reason: t.trail[t.trail.length - 1]!.reason } : {}),
     lines: t.lines.map((l) => [l.account ?? l.category, l.amount, ...(l.qty !== undefined ? [`${l.qty} ${l.asset ?? ""}`.trim()] : [])]),
@@ -125,6 +133,10 @@ const txFields = {
   event: z.string().optional(),
   tags: z.array(z.string()).optional(),
   plan: z.string().optional().describe("plan id this pays (instalment, loan, premium)"),
+  posted: z
+    .string()
+    .optional()
+    .describe("card only: the bank's posting date yyyy-mm-dd, from the statement or the bank's app. A card purchase after the card's last safe day counts on the next statement until this says otherwise. On an edit, an empty string clears it."),
 };
 
 const reason = z
@@ -374,8 +386,16 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
       const st = statement_date ? all.find((x) => x.close === statement_date) : [...all].reverse().find((x) => !x.open);
       if (!st) throw new A.ActionError(`no statement${statement_date ? ` on ${statement_date}` : ""} for ${account} (statement dates: ${all.slice(-6).map((x) => x.close).join(", ")})`);
       const { map } = flattenCategories(s.ledger.categories);
-      const txs = s.ledger.transactions.filter((t) => !t.void && t.date >= st.from && t.date <= st.close && t.lines.some((l) => l.account === account));
-      return { statement: st, transactions: txs.map((t) => ({ ...compactTx(t), kind: lineKind(t, account, map)?.kind })), cashback: cashback(s.ledger, account, now()).find((p) => p.close === st.close) ?? null };
+      const postOf = postDateFor(s.ledger, account);
+      // every line made in the period or counted on it: a late purchase is on the statement it posts on
+      const txs = s.ledger.transactions.filter((t) => !t.void && t.lines.some((l) => l.account === account) && ((t.date >= st.from && t.date <= st.close) || (postOf(t) >= st.from && postOf(t) <= st.close)));
+      const where = (t: Transaction) => {
+        const post = postOf(t);
+        if (post === t.date) return {};
+        const on = post > st.close ? "next statement" : post < st.from ? "earlier statement" : "this statement";
+        return { counts_on: on, ...(t.posted ? {} : { why: "after the last safe day; set posted when the bank shows its date" }) };
+      };
+      return { statement: st, transactions: txs.map((t) => ({ ...compactTx(t), kind: lineKind(t, account, map)?.kind, ...where(t) })), cashback: cashback(s.ledger, account, now()).find((p) => p.close === st.close) ?? null };
     }),
   );
 

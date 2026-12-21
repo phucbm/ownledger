@@ -338,6 +338,8 @@ export interface CardStatement {
   charges: number;
   payments: number;
   adjust: number;
+  /** purchases less refunds made in this period that count on a later statement (after the last safe day, or the bank's posted date) */
+  carried: number;
   closing: number;
   deferred: number;
   amountDue: number;
@@ -414,7 +416,8 @@ export interface CardSummary {
   daysToDue: number | null;
   cashback: CashbackPeriod | null;
   points?: PointsStatus | null;
-  safe?: { closesOn: string; safeUntil: string; daysLeft: number } | null;
+  /** the open statement: its date and official due date, the safe posting day, and the next statement after it */
+  safe?: { closesOn: string; due: string | null; safeUntil: string; daysLeft: number; margin: number; nextClose: string; nextDue: string | null } | null;
   missing: string[];
 }
 
@@ -511,7 +514,8 @@ export type CardTxKind = "purchase" | "fee" | "charge" | "payment" | "refund" | 
 
 export interface StatementDetail {
   statement: CardStatement;
-  transactions: (Tx & { kind: CardTxKind | null })[];
+  /** moved: counted on another statement than its date says (next: after the last safe day; here: from the last one) */
+  transactions: (Tx & { kind: CardTxKind | null; moved?: "next" | "earlier" | "here"; post?: string })[];
 }
 
 export interface BestCard {

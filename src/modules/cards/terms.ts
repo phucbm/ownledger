@@ -51,6 +51,8 @@ export interface CardTerms {
   feeWaiver: FeeWaiver | null;
   freeDaysMax: number | null;
   cashback: CashbackTerms | null;
+  /** days before the statement date that are too late to be sure a purchase posts on it: details.post_margin_days, else the cashback terms', else 3 */
+  postMargin: number;
 }
 
 const per = (v: unknown): "statement" | "month" => (v === "month" ? "month" : "statement");
@@ -101,6 +103,7 @@ export function termsOf(a: Account, record?: CardRecord): CardTerms {
   const fw = d.fee_waiver as Record<string, unknown> | undefined;
   const spend = fw && typeof fw === "object" ? int(fw.spend) : undefined;
   const feeMonth = int(d.fee_month);
+  const cashback = parseCashback(d.cashback);
   return {
     statementDay: day(d.statement_day) ?? null,
     dueDay: day(d.due_day) ?? null,
@@ -111,7 +114,8 @@ export function termsOf(a: Account, record?: CardRecord): CardTerms {
     feeMonth: feeMonth && feeMonth >= 1 && feeMonth <= 12 ? feeMonth : null,
     feeWaiver: spend && spend > 0 ? { spend, within: "year" } : null,
     freeDaysMax: int(d.free_days_max) ?? null,
-    cashback: parseCashback(d.cashback),
+    cashback,
+    postMargin: validMargin(d.post_margin_days) ? (d.post_margin_days as number) : (cashback?.postMargin ?? DEFAULT_POST_MARGIN),
   };
 }
 

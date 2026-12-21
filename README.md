@@ -158,8 +158,12 @@ cashback:
 ```
 
 `cards` then gives, for the open statement, each rule's earnings against its cap, the **room** (how much more spending
-still earns cashback), and the **last safe day** (statement date − `post_margin_days`). A purchase made later may land on
-the next statement. The dashboard warns when a minimum isn't met by the safe day, when room is left in the last 3 days,
+still earns cashback), the **last safe day** (statement date − `post_margin_days`), the statement date and its
+official **due date**, and the next statement's dates. A card purchase made after the last safe day **counts on the next
+statement** (its total, cashback, budget and due date) until the bank confirms it: set `posted` (the bank's posting date,
+from the statement or the app) on the transaction and it counts where the bank put it. Keep the purchase on its real date;
+don't move it to fix a statement. `post_margin_days` can also sit on the card's `details` (cards without cashback);
+`0` turns the rule off. The dashboard warns when a minimum isn't met by the safe day, when room is left in the last 3 days,
 when points can be cashed in, and before points expire.
 
 ## CLI

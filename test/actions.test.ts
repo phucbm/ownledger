@@ -18,6 +18,16 @@ describe("actions", () => {
     expect(t.lines).toEqual([{ account: "card-visa", amount: -168500 }, { category: "food/eating-out", amount: 168500 }]);
     expect(t.id).toMatch(/^t_[0-9a-f]{14}$/);
   });
+  it("posted: the bank's posting date on a card purchase, set and cleared by an edit", () => {
+    const p = addTransaction(demo, { date: "2026-11-18", kind: "expense", amount: 141100, account: "card-visa", category: "food/eating-out", note: "Late", posted: "2026-11-19" });
+    const files = { ...demo, ...p.files };
+    const t = after(demo, p.files).transactions.find((x) => x.note === "Late")!;
+    expect(t.posted).toBe("2026-11-19");
+    expect(() => editTransaction(files, t.id, { posted: "2026-11-17" })).toThrow(/before/);
+    expect(() => editTransaction(files, t.id, { posted: "19/11" })).toThrow(/yyyy-mm-dd/);
+    const cleared = editTransaction(files, t.id, { posted: "" });
+    expect(after(files, cleared.files).transactions.find((x) => x.id === t.id)!.posted).toBeUndefined();
+  });
   it("refuses what check would refuse", () => {
     expect(() => addTransaction(demo, { date: "2026-11-18", kind: "expense", amount: 1, account: "nope", category: "food" })).toThrow(ActionError);
     expect(() => addTransaction(demo, { date: "2026-11-18", lines: [{ account: "cash", amount: -5 }, { category: "food", amount: 4 }] })).toThrow(/balance/);

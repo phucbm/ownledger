@@ -4,8 +4,8 @@ import { addDays, daysBetween, isDate } from "../../engine/dates.js";
 import type { ISODate, Issue, Ledger } from "../../engine/types.js";
 import type { AttentionItem, ModuleDef } from "../types.js";
 import { isOpen } from "../util.js";
-import { cashback, cardValues, feeWaiver, isAnnualFee, openClose, points, statements, type CashbackPeriod, type PointsStatus, type Statement } from "./statements.js";
-import { CARDS_FILE, STATEMENTS_FILE, cardsData, recordFor, termsOf, validMargin, DEFAULT_POST_MARGIN, type BankStatement, type CardRecord, type CardsData } from "./terms.js";
+import { cashback, cardValues, dueAfter, feeWaiver, isAnnualFee, nextClose, openClose, points, postedOf, postMarginOf, safeUntilOf, statements, type CashbackPeriod, type PointsStatus, type Statement } from "./statements.js";
+import { CARDS_FILE, STATEMENTS_FILE, cardsData, recordFor, termsOf, validMargin, type BankStatement, type CardRecord, type CardsData } from "./terms.js";
 import { CARD_TYPES } from "./types.js";
 
 const KINDS = new Set(["credit", "debit", "atm"]);
@@ -70,6 +70,7 @@ function checkCards(l: Ledger): Issue[] {
     if (a.type !== "credit_card" && !records.some((r) => r.account === a.id && r.kind === "debit")) continue;
     const d = { ...(records.find((r) => r.account === a.id && r.kind !== "credit") ?? {}), ...(a.details ?? {}) } as Record<string, unknown>;
     const cb = d.cashback as Record<string, unknown> | undefined;
+    if (d.post_margin_days !== undefined && !validMargin(d.post_margin_days)) warn("data/accounts.yaml", a.id, "post_margin_days: whole days from 0 to 10 (3 is used)");
     if (cb !== undefined) {
       if (!cb || typeof cb !== "object") warn("data/accounts.yaml", a.id, "details.cashback should be a map");
       else {
@@ -105,6 +106,15 @@ function checkCards(l: Ledger): Issue[] {
     if (fw !== undefined && !(fw && typeof fw === "object" && Number.isInteger(fw.spend) && (fw.spend as number) > 0)) warn("data/accounts.yaml", a.id, "fee_waiver: { spend: <amount>, within: year }");
     if (d.fee_month !== undefined && !(Number.isInteger(d.fee_month) && (d.fee_month as number) >= 1 && (d.fee_month as number) <= 12)) warn("data/accounts.yaml", a.id, "fee_month: 1 to 12");
   }
+  // posted: the bank's posting date, which says which statement a card line landed on
+  for (const x of l.transactions) {
+    if (x.posted === undefined || x.void) continue;
+    const where = `data/ledger/${x.date.slice(0, 4)}/${x.date.slice(5, 7)}.jsonl`;
+    if (!postedOf(x)) err(where, x.id, "posted: the bank's posting date, yyyy-mm-dd");
+    else if ((x.posted as string) < x.date) err(where, x.id, "posted is before the transaction's date");
+    else if (daysBetween(x.date, x.posted as string) > 45) warn(where, x.id, "posted is more than 45 days after the transaction's date");
+    if (!x.lines.some((ln) => ln.account && accounts.get(ln.account)?.type === "credit_card")) warn(where, x.id, "posted only counts on a credit card line");
+  }
   return out;
 }
 
@@ -139,8 +149,26 @@ export interface CardSummary {
   cashback: CashbackPeriod | null; // this period
   points: PointsStatus | null; // points cards (cashback payout: points)
   /** the open statement's close and the last day a purchase is sure to land on it (needs statement_day; margin from the cashback terms, else 3) */
-  safe: { closesOn: ISODate; safeUntil: ISODate; daysLeft: number } | null;
+  safe: SafeDay | null;
   missing: string[]; // terms not set yet (statement_day, due_day, limit, cashback rates…)
+}
+
+/**
+ * The open statement's dates: its statement date and official due date, and the safe posting day (statement date −
+ * post margin). A purchase up to the safe day lands on this statement; one after it counts on the next statement
+ * (nextClose, paid by nextDue) until the bank's posted date says otherwise.
+ */
+export interface SafeDay {
+  closesOn: ISODate;
+  /** the bank's due date for the statement that closes on closesOn (null without due_day) */
+  due: ISODate | null;
+  safeUntil: ISODate;
+  /** days from asOf to safeUntil (negative: past it, new purchases count on the next statement) */
+  daysLeft: number;
+  /** the post margin used, in days */
+  margin: number;
+  nextClose: ISODate;
+  nextDue: ISODate | null;
 }
 
 export function cardList(l: Ledger, asOf: ISODate, o: { includeClosed?: boolean } = {}): CardSummary[] {
@@ -194,11 +222,20 @@ export function cardList(l: Ledger, asOf: ISODate, o: { includeClosed?: boolean 
   return out.sort((x, y) => (key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : y.owed - x.owed));
 }
 
-function safeDay(t: ReturnType<typeof termsOf>, asOf: ISODate): CardSummary["safe"] {
+export function safeDay(t: ReturnType<typeof termsOf>, asOf: ISODate): SafeDay | null {
   if (!t.statementDay) return null;
   const closesOn = openClose(asOf, t.statementDay);
-  const safeUntil = addDays(closesOn, -(t.cashback?.postMargin ?? DEFAULT_POST_MARGIN));
-  return { closesOn, safeUntil, daysLeft: daysBetween(asOf, safeUntil) };
+  const safeUntil = safeUntilOf(closesOn, t);
+  const next = nextClose(closesOn, t.statementDay);
+  return {
+    closesOn,
+    due: t.dueDay ? dueAfter(closesOn, t.dueDay) : null,
+    safeUntil,
+    daysLeft: daysBetween(asOf, safeUntil),
+    margin: postMarginOf(t),
+    nextClose: next,
+    nextDue: t.dueDay ? dueAfter(next, t.dueDay) : null,
+  };
 }
 
 /* ------------------------------------------------------------------ Needs you */
