@@ -1,6 +1,6 @@
 # 008: Bank statements as YAML the connector can read
 
-Written: 2026-12-21. Status: Approved 2026-12-21
+Written: 2026-12-21. Status: In progress (run started 2026-12-21)
 Depends on: none (needs 2.7.1, released 2026-12-21)
 Related: plan 004 (statement PDFs: collect, file, check), plan 005 (reconcile), `src/node/statement-rows.ts`
 
@@ -181,16 +181,25 @@ Say "run plan 008". The run does every step without asking, in order, and ticks 
 
 ## Run log
 
-- [ ] Pre-flight
-- [ ] 1. Figures reader
-- [ ] 2. YAML + `statements convert`
-- [ ] 3. Engine uses bank figures
-- [ ] 4. Worker + connector
-- [ ] 5. Docs
+- [x] Pre-flight
+- [x] 1. Figures reader
+- [x] 2. YAML + `statements convert`
+- [x] 3. Engine uses bank figures
+- [x] 4. Worker + connector
+- [x] 5. Docs
 - [ ] 6. Release 2.8.0 + deploy
 - [ ] 7. my-money converted and pushed
 
 Decisions taken by the rules:
+
+- Pre-flight: clean tree (only `.idea/`), 205 tests green, npm at 2.7.1.
+- Steps 1 and 2 were committed as "figures reader + statement file maker" and "convert/add/list" (the file maker needs the figures reader).
+- Parsing against my-money's real PDFs (read-only, nothing copied here) needed general rules, no bank-specific code: rows keep a `posted` date (a second date that differs; a second date after the close is a due date, so the row is skipped); an instalment row keeps its old purchase date only with its own description; header lines (label first) are skipped but a row that starts with a date is not; a row whose only amount is the original of a foreign purchase is skipped; a summary printed as bare numbers is read by its shape; an amount under a column header is taken from that column; debit/credit columns named "Ghi nợ (VND)" count.
+- `check.ok` also accepts a difference of 1 (cents printed on the bank's figures), and, when it makes the check exact, an instalment due in the period (not a row) or cashback / "refunded reward" rows the bank does not net into the balance; each is written in `check.notes`. A bank whose statement bills charges less an advance payment (Woori) is checked on charges and refunds only.
+- Two extra figures: `advance`, `instalments_due`.
+- The bank amount from a file is its closing figure (0 when the card is in credit) whether or not `check.ok`; a typed amount still wins.
+- `src/node/reconcile.ts` moved to `src/modules/cards/reconcile.ts` (no Node APIs) so the Worker can use it; `readDataDir` now also reads the statement YAMLs and lists PDFs by path, like the Worker.
+- Dashboard: the statement sheet gets a Ledger / Bank's rows toggle (only when a converted statement exists).
 
 Left for the owner:
 

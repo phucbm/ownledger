@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.8.0 (2026-12-21)
+
+- **Bank statements as YAML the connector can read:** every statement PDF filed under `imports/statements/<account>/`
+  gets a twin `<YYYY-MM>.yaml` with the bank's figures (previous balance, debits, credits, closing, minimum, limit, due
+  date, card digits) and every row (with the bank's posting date), read on the owner's computer and checked: `check.ok`
+  is true only when the rows add up to the bank's figures. `statements add` writes it with the PDF;
+  `statements convert <account> [<YYYY-MM>] | --all` makes it for PDFs filed before (preview, `--yes` writes and
+  commits; `--force` rebuilds); `statements list` shows which months are converted and whether they check out.
+  `sources.yaml` can add labels per bank (`figure_labels`).
+- **The bank's amount comes from the converted statement:** a card statement's bank amount is the converted closing
+  figure unless an amount was typed (`add_statement_amount`), which wins; `Statement.bankSource` and the connector's
+  `cards` (`bank_source`) say which. A statement whose printed date is within 3 days of the computed close (else the
+  file named for that month) counts.
+- **Connector:** new read tool `bank_statement` (the bank's figures and every row); `card_statement` adds
+  `bank_statement` with the source, the figures and, when the file checks out, `bank_rows_not_in_ledger` and
+  `ledger_rows_not_on_bank`. The Worker reads the statement YAML (never the PDF); the dashboard's statement sheet can show
+  the bank's rows. `check` warns about a statement YAML with no account or no PDF.
+
 ## 2.7.1 (2026-12-21)
 
 - **Card instalments:** a 0% instalment plan may start on its first statement's close or on that statement's due date;

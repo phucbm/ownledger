@@ -175,7 +175,8 @@ ownledger import <file>    import an export (--profile, --preset misa, --yes)
 ownledger deploy           deploy or update your Worker (--openwallet / --no-openwallet)
 ownledger dev [dir]        run your Worker locally against the local folder (sign-in skipped; --openwallet[=<url>])
 ownledger statements add <card> <file.pdf>…   unlock and file bank statement PDFs (preview; --yes files and commits)
-ownledger statements list [<card>]            which months each card has, and which are missing
+ownledger statements convert <card> [<YYYY-MM>] | --all   make each PDF's YAML twin (figures + every row) for the connector (preview; --yes writes and commits)
+ownledger statements list [<card>]            which months each card has, which are missing, and which are converted to YAML
 ownledger statements check <card> <YYYY-MM>   one statement's rows and text next to the ledger's figures for that period
 ownledger statements reconcile <card>         every filed statement against the ledger: gaps per month, missing rows, typos
 ```
@@ -189,6 +190,14 @@ removes the bank's password (kept in `.env.statements`, git-ignored, on your com
 month of its statement's close date. `ownledger statements reconcile <card>` checks every statement of a card against
 your ledger in one run (the bank's closing figure per month, rows missing or different), so your agent can propose the
 fixes as one `batch`: one preview, one go, one commit.
+
+Each statement PDF also gets a twin `<YYYY-MM>.yaml` next to it (made by `statements add`, or `statements convert --all` for
+PDFs filed before): the bank's own figures (previous balance, debits, credits, closing, minimum, limit, due date) and
+every row, read on your computer. A `check` block says whether the rows add up to the bank's figures. The connector
+reads the YAML, never the PDF: `bank_statement` returns it, `card_statement` shows where the bank's amount comes from
+and, when the check is ok, the rows each side has that the other doesn't. The converted closing figure is the bank's
+amount to pay unless you typed one (`add_statement_amount`), which wins. The YAML holds statement text from your own
+bank, so it lives in your private data repo only.
 
 ## Development
 

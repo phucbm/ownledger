@@ -21,6 +21,7 @@ amounts, and never write without the owner's go. `npx ownledger check` must pass
 | `imports/raw/` | Original exports, kept as received |
 | `imports/<source>.mapping.yaml` | How to read one app's export (see below) |
 | `imports/statements/<account-id>/<YYYY-MM>.pdf` | Optional: the bank's statement PDFs, unlocked (see Bank statements) |
+| `imports/statements/<account-id>/<YYYY-MM>.yaml` | Made by ownledger from the PDF beside it: the bank's figures and every row (see Bank statements). Never edit; rebuild with `statements convert` |
 | `imports/statements/sources.yaml` | Optional: how to find each card's statements in email |
 | `.env.statements` | The statement passwords, on the owner's computer only (git-ignored; never commit, never print) |
 
@@ -89,6 +90,14 @@ period's last day), not the month the bank sent it: a period 01–31/10 sent on 
 **unlocked**. Only the owner's computer reads them (this CLI); the Worker only hands a filed PDF to the signed-in
 dashboard ("Statement PDF" on a statement) and never reads it. Optional: a repo without statements works the same.
 
+Every statement PDF has a YAML twin, `<YYYY-MM>.yaml`, written on the owner's computer: `version`, `account`, `source` and
+`source_sha256` (so a changed PDF is noticed), `period`, `due`, `figures` (`previous`, `debits`, `credits`, `fees`, `closing`,
+`minimum`, `limit`, `available`; owed is positive, any figure not found is left out), `rows` (`date`, `posted` when the bank
+prints a posting date, `amount` with the ledger's signs: negative = spent on the card, `description`) and `check`
+(`rows_total` against `expected`, `ok`, `notes`). Trust the rows only when `check.ok` is true; otherwise say what the notes
+say and never fill the gap by guessing. The connector reads these (`bank_statement`, `card_statement`); nothing reads a PDF
+on the Worker. A card's bank amount to pay is the YAML's closing figure unless the owner typed one (`add_statement_amount`).
+
 `imports/statements/sources.yaml`, per account id: `from` (the bank's sender address), `subject` (words in the subject),
 `password` (the name of the variable in `.env.statements`, e.g. `PW_WOORI`), `password_hint` (what the password is made
 of, e.g. "date of birth ddmmyy"; never the password itself). The bank's own email facts, nothing else. Optional, how to
@@ -96,6 +105,8 @@ read the statement when the general rules don't fit (data, never code): `closing
 closing figure, e.g. "Payable amount"; a string or a list), `credit_words` (words that mark a row as money back on the
 card: payment, refund, cashback…), `skip_words` (lines that are never rows), `amount_column` (which amount on a row is
 its amount when there are several, zeros and other currencies not counted: `1` = first, `-1` = last, the default).
+`figure_labels` adds a bank's own words for the summary figures, per figure (`previous`, `debits`, `credits`, `fees`,
+`closing`, `minimum`, `limit`, `available`, `advance`, `instalments_due`, `statement_date`, `due_date`; a string or a list).
 
 Passwords live in `.env.statements` at the repo root (`PW_<ACCOUNT_ID>=…` or `PW_<BANK>=…`, the first word of the id;
 or the variable `sources.yaml` names). It is git-ignored. Never commit it, print it, or send it anywhere.
@@ -113,7 +124,10 @@ itself never connects to email.
 4. `npx ownledger statements add <account-id> <files…>`: it unlocks each file, reads its statement period from the
    text (or refuses and asks for `--month YYYY-MM`) and shows card, month and period. Already-filed statements are
    skipped; a different file for a month already filed is refused. Show the owner the list, get their go, then run it
-   again with `--yes` (files and commits).
+   again with `--yes` (files and commits). Each PDF's YAML twin is written and committed with it; if it says the rows
+   don't add up (`check.ok` false), tell the owner which statement and why (its `check.notes`). After upgrading
+   ownledger, `npx ownledger statements convert --all` (preview, then `--yes`) makes the YAML of PDFs filed earlier;
+   `convert <account-id> <YYYY-MM> --force` rebuilds one.
 5. `npx ownledger statements list` shows which months are missing between the first and the last; report them.
 
 ### Check a card's statements against the ledger
