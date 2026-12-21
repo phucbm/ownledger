@@ -115,6 +115,16 @@ describe("statements", () => {
     expect(st[1]).toMatchObject({ close: "2026-02-20", deferred: 8000000 });
   });
 
+  it("an instalment plan may start on the first statement's due date, and the last instalment takes the rounding", () => {
+    // cb closes on the 7th, due on the 3rd: 1,000,000 / 6 bills 166,667 a month (rounded up)
+    const L = ledger(
+      [buy("2025-11-20", "cb", 1000000, "shopping", { id: "t1" })],
+      { "data/plans.yaml": "- {id: tv-0, kind: instalment, account: cb, principal: 1000000, count: 6, every: month, start: 2026-01-03, source: t1}\n" },
+    );
+    const dec = statements(L, "cb", "2026-01-10").find((s) => s.close === "2025-12-07")!;
+    expect(dec).toMatchObject({ closing: 1000000, deferred: 833333, amountDue: 166667 });
+  });
+
   it("interest-free date for a purchase", () => {
     const L = ledger([]);
     const t = termsOf(L.accounts.find((a) => a.id === "cb")!);

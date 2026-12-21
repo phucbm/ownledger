@@ -147,6 +147,8 @@ interface InstalmentPlan {
   sourceDate: ISODate;
   principalPer: number;
   count: number;
+  /** The whole principal: the last instalment takes the rounding, so this, not principalPer × count. */
+  principal: number;
 }
 
 function instalmentsOf(l: Ledger, account: string): InstalmentPlan[] {
@@ -156,18 +158,22 @@ function instalmentsOf(l: Ledger, account: string): InstalmentPlan[] {
     if (p.kind !== "instalment" || p.account !== account || !p.count) continue;
     const src = typeof p.source === "string" ? byId.get(p.source) : undefined;
     const principalPer = p.amount ?? (p.principal !== undefined ? Math.round(p.principal / p.count) : 0);
-    out.push({ plan: p, sourceDate: src?.date ?? p.start, principalPer, count: p.count });
+    out.push({ plan: p, sourceDate: src?.date ?? p.start, principalPer, count: p.count, principal: p.principal ?? principalPer * p.count });
   }
   return out;
 }
 
-/** Instalment principal included in the balance at close c but billed on later statements. */
-function deferredAt(ins: InstalmentPlan[], c: ISODate): number {
+/**
+ * Instalment principal included in the balance at close c but billed on later statements.
+ * An instalment dated up to this statement's due date is billed on it, so a plan may start on the
+ * first statement's close or on its due date (billedBy = that due date; the close without a due day).
+ */
+function deferredAt(ins: InstalmentPlan[], c: ISODate, billedBy: ISODate): number {
   let s = 0;
   for (const i of ins) {
     if (i.sourceDate > c) continue;
-    const billed = dueDates(i.plan, c).length;
-    s += i.principalPer * Math.max(0, i.count - billed);
+    const billed = Math.min(i.count, dueDates(i.plan, billedBy).length);
+    s += Math.max(0, i.principal - i.principalPer * billed);
   }
   return s;
 }
@@ -234,7 +240,7 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
       else s.adjust += -k.amount;
     }
     s.closing = owedAt(p.close);
-    s.deferred = deferredAt(ins, p.close);
+    s.deferred = deferredAt(ins, p.close, t.dueDay ? dueAfter(p.close, t.dueDay) : p.close);
     if (!p.open) {
       const computed = Math.max(0, s.closing - s.deferred);
       const bank = bankAmounts.get(p.close);

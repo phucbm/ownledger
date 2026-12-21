@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.7.1 (2026-12-21)
+
+- **Card instalments:** a 0% instalment plan may start on its first statement's close or on that statement's due date;
+  both now bill the first instalment on that statement (a plan starting on the due date used to defer every
+  instalment, so the statement showed 0 to pay against the bank's amount). The amount still deferred comes from the
+  plan's principal, so the last instalment takes the rounding (no extra few đồng deferred).
+
 ## 2.7.0 (2026-12-21)
 
 - **Late card purchases count on the next statement:** a purchase or refund made after a card's last safe day
