@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.7.0 (2026-12-21)
 
 - **Late card purchases count on the next statement:** a purchase or refund made after a card's last safe day
   (statement date − `post_margin_days`, default 3) now counts on the next statement: its total and amount to pay, its
