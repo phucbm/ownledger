@@ -517,6 +517,8 @@ export interface StatementDetail {
   statement: CardStatement;
   /** moved: counted on another statement than its date says (next: after the last safe day; here: from the last one) */
   transactions: (Tx & { kind: CardTxKind | null; moved?: "next" | "earlier" | "here"; post?: string })[];
+  /** The bank's own rows and figures, converted from its PDF (null when there is none). */
+  bank: { rows: { date: string; posted?: string; amount: number; description: string }[]; figures: Record<string, number>; checkOk: boolean } | null;
 }
 
 export interface BestCard {

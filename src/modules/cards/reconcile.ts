@@ -1,17 +1,17 @@
-import { addDays, daysBetween } from "../engine/dates.js";
-import type { ISODate, Ledger, Transaction } from "../engine/types.js";
-import { postDateFor, statements } from "../modules/cards/statements.js";
-import type { StatementRow } from "./statement-rows.js";
+import { addDays, daysBetween } from "../../engine/dates.js";
+import type { ISODate, Ledger, Transaction } from "../../engine/types.js";
+import { postDateFor, statements } from "./statements.js";
 
 /**
  * Every filed statement of a card against the ledger (plan 005). Reports only; never writes.
  * Amounts are on the card like the ledger: negative = spent, positive = paid back / refunded / cashback.
+ * No Node APIs: the Worker uses it too (card_statement lines a converted statement's rows up against the ledger's).
  */
 
 export interface FiledStatement {
   month: string; // YYYY-MM of the close date
   path: string;
-  rows: StatementRow[];
+  rows: { date: ISODate; amount: number; description: string }[];
   closing: number | null; // the bank's figure read from the PDF (positive = owed)
   error?: string; // the PDF couldn't be read
 }

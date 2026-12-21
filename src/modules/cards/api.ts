@@ -6,6 +6,7 @@ import { bestCard, cardValues, cashback, feeWaiver, interestFreeUntil, lineKind,
 import { cardsData, recordFor, termsOf } from "./terms.js";
 import { flattenCategories } from "../../engine/categories.js";
 import { statementPdf } from "./files.js";
+import { bankStatementFor } from "./bank-statements.js";
 
 /** GET /api/m/cards/statement-pdf?account=<id>&close=<YYYY-MM-DD>: the bank's PDF for one closed statement, streamed. */
 async function statementPdfResponse(c: ModuleApiCtx): Promise<ModuleApiResult> {
@@ -83,7 +84,10 @@ export function cardsApi(path: string, c: ModuleApiCtx): ModuleApiResult | Promi
         return { ...t, kind: lineKind(t, a.id, map)?.kind ?? null, ...(moved ? { moved, post } : {}) };
       })
       .reverse();
-    return { body: { statement: { ...st, pdf: !st.open && !!statementPdf(c.snap.files, a.id, st.close) }, transactions: txs } };
+    // the bank's own rows, converted from the PDF (imports/statements/<account>/<YYYY-MM>.yaml)
+    const bf = st.open ? null : bankStatementFor(cardsData(L).bankStatements ?? [], a.id, st.close);
+    const bank = bf ? { rows: bf.rows, figures: bf.figures, checkOk: bf.check.ok } : null;
+    return { body: { statement: { ...st, pdf: !st.open && !!statementPdf(c.snap.files, a.id, st.close) }, transactions: txs, bank } };
   }
   const summary = cardList(L, asOf, { includeClosed: true }).find((x) => x.account === a.id) ?? null;
   const terms = termsOf(a, rec);

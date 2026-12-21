@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { cmdStatements } from "../src/cli/statements.js";
 import { checkFiles, type FileMap } from "../src/engine/index.js";
-import { reconcile, type FiledStatement } from "../src/node/reconcile.js";
+import { reconcile, type FiledStatement } from "../src/modules/cards/reconcile.js";
 import { amountOf, datesOf, linesFromText, parseStatement, pdfLines, plain } from "../src/node/statement-rows.js";
 
 // Made-up statements only: PDFs drawn here with a bank-like table (date, description, amount columns).

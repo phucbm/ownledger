@@ -317,3 +317,50 @@ describe("dashboard API: data repo load fails", () => {
     expect(await res.json()).toEqual({ error: "could not load the data repo (github.com/o/r@main): GitHub list the data repo's files: 404" });
   });
 });
+
+describe("connector: the bank's statement converted to YAML", () => {
+  const yaml = (rows: object[], ok = true) =>
+    "# Made by ownledger\n" +
+    JSON.stringify({ version: 1, account: "card", source: "2026-11.pdf", source_sha256: "x", converted: "2026-12-21", ownledger: "2.8.0", period: { from: "2026-10-06", close: "2026-11-05" }, due: "2026-11-25", figures: { previous: 0, closing: 150000 }, rows, check: { rows_total: -150000, expected: -150000, ok, notes: ok ? [] : ["the rows add up to something else"] } });
+  const rows = [
+    { date: "2026-10-20", amount: -120000, description: "LUNCH PLACE" },
+    { date: "2026-10-25", amount: -30000, description: "KIOSK" },
+  ];
+  const files = (ok = true): FileMap => ({ ...base, "imports/statements/card/2026-11.yaml": yaml(rows, ok), "imports/statements/card/2026-11.pdf": "" });
+
+  it("bank_statement returns the file's content; no file says which months exist", async () => {
+    const w = world(files());
+    const s = await w.call("bank_statement", { account: "card", month: "2026-11" });
+    expect(s).toMatchObject({ account: "card", month: "2026-11", figures: { closing: 150000 }, check: { ok: true }, path: "imports/statements/card/2026-11.yaml" });
+    expect(s.rows).toHaveLength(2);
+    expect(await w.call("bank_statement", { account: "card", statement_date: "2026-11-05" })).toMatchObject({ month: "2026-11" });
+    await expect(w.call("bank_statement", { account: "card", month: "2026-09" })).rejects.toThrow(/no converted statement for card 2026-09 \(converted months: 2026-11\)/);
+  });
+
+  it("card_statement shows the bank's source and, when the file checks out, what each side is missing", async () => {
+    const w = world(files());
+    const c = await w.call("card_statement", { account: "card", statement_date: "2026-11-05" });
+    expect(c.statement).toMatchObject({ bank: 150000, bankSource: "file", amountDue: 150000 });
+    expect(c.bank_statement).toMatchObject({ source: "file", amount: 150000, check_ok: true, rows_count: 2, path: "imports/statements/card/2026-11.yaml", bank_rows_not_in_ledger: [{ date: "2026-10-25", amount: -30000, description: "KIOSK" }], ledger_rows_not_on_bank: [] });
+    // cards: the last statement's bank figure says where it came from
+    const dec = yaml([], true).replace('"close":"2026-11-05"', '"close":"2026-12-05"').replace('"closing":150000', '"closing":120000');
+    const w2 = world({ ...files(), "imports/statements/card/2026-12.yaml": dec, "imports/statements/card/2026-12.pdf": "" });
+    expect(JSON.stringify(await w2.call("cards"))).toContain('"bank":120000,"bank_source":"file"');
+    expect((await w.call("card_statement", { account: "card", statement_date: "2026-11-05" })).bank_statement.matched_rows).toBe(1);
+  });
+
+  it("the dashboard's statement detail carries the bank's rows for its toggle", async () => {
+    const w = world(files());
+    const r = await w.http("m/cards/card/statement?close=2026-11-05");
+    expect(r.status).toBe(200);
+    expect(r.body.bank).toMatchObject({ checkOk: true, figures: { closing: 150000 }, rows: [{ description: "LUNCH PLACE" }, { description: "KIOSK" }] });
+    expect((await world().http("m/cards/card/statement?close=2026-11-05")).body.bank).toBeNull();
+  });
+
+  it("does not line up rows when the file's check is not ok", async () => {
+    const w = world(files(false));
+    const c = await w.call("card_statement", { account: "card", statement_date: "2026-11-05" });
+    expect(c.bank_statement).toMatchObject({ check_ok: false, check_notes: ["the rows add up to something else"] });
+    expect(c.bank_statement.bank_rows_not_in_ledger).toBeUndefined();
+  });
+});

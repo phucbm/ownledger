@@ -2,6 +2,7 @@
  * The Worker's only network peer: GitHub's API, through the user's own GitHub App.
  * Installation tokens are short-lived and limited to the one data repo.
  */
+import { STATEMENT_YAML_RE } from "../modules/cards/bank-statements.js";
 import { STATEMENT_PDF_RE } from "../modules/cards/files.js";
 
 const API = "https://api.github.com";
@@ -98,8 +99,8 @@ export async function headSha(c: GitHubAppConfig): Promise<string> {
   return (await res.text()).trim();
 }
 
-/** Files the Worker reads as text: everything under data/ and imports/*.mapping.yaml. */
-export const isDataFile = (p: string): boolean => p.startsWith("data/") || /^imports\/[^/]+\.mapping\.yaml$/.test(p);
+/** Files the Worker reads as text: everything under data/, imports/*.mapping.yaml and the converted statements (imports/statements/<account>/<YYYY-MM>.yaml). */
+export const isDataFile = (p: string): boolean => p.startsWith("data/") || /^imports\/[^/]+\.mapping\.yaml$/.test(p) || STATEMENT_YAML_RE.test(p);
 
 interface TreeEntry {
   path: string;

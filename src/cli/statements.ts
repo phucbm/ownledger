@@ -12,7 +12,7 @@ import { yamlText } from "../engine/write.js";
 import { STATEMENTS_FILE, withBankAmounts } from "../modules/cards/terms.js";
 import { loadBankStatements, STATEMENT_FILE_VERSION } from "../modules/cards/bank-statements.js";
 import { convertPdf, sha256 } from "../node/statement-yaml.js";
-import { reconcile, type FiledStatement, type ReconcileResult } from "../node/reconcile.js";
+import { reconcile, type FiledStatement, type ReconcileResult } from "../modules/cards/reconcile.js";
 import { linesText, parseStatement, pdfLines } from "../node/statement-rows.js";
 import {
   ENV_FILE,

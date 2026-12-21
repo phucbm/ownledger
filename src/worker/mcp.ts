@@ -21,6 +21,8 @@ import { features } from "../engine/features.js";
 import { series, type SeriesQuery } from "../engine/insights.js";
 import { yamlText } from "../engine/write.js";
 import { dashboardOf } from "./api.js";
+import { bankStatementFor } from "../modules/cards/bank-statements.js";
+import { bankStatementView } from "../modules/cards/bank-view.js";
 import { cardList } from "../modules/cards/index.js";
 import { cashback, closeOnOrAfter, feeWaiver, lineKind, nextClose, postDateFor, statements } from "../modules/cards/statements.js";
 import { cardsData, STATEMENTS_FILE, termsOf, recordFor, withBankAmounts } from "../modules/cards/terms.js";
@@ -36,7 +38,7 @@ const INSTRUCTIONS = `ownledger: the owner's personal finance ledger, kept in th
 Amounts are whole numbers in the base currency (see about). Answers are computed here; never add up raw rows yourself when a tool computes it.
 Writes: the add_/edit_/void_/set_/remove_ tools and batch only PREVIEW. Show the owner the preview (what, amounts, accounts), wait for their explicit go, then call apply with the preview_id. When apply returns cards_now (the write touched a credit card), summarize each card's state for the owner. Never invent an amount, date, account or category: ask. Call rules once before the first write. For more than ~3 transaction writes at once, use batch: one preview, one go, one commit.
 Dashboard: when the owner asks to "track", "watch" or "put on my dashboard" something, offer a widget (add_widget), using the categories and accounts from rules.
-Cards: for "which card should I use", call best_card; statements, cashback and fee waivers come from cards and card_statement. "How much more on each card" / "last day to spend": cards gives each group's room and the last safe day (statement date − the card's post margin), with the statement date and its official due date. A card purchase made after the last safe day counts on the NEXT statement (its budget, cashback and due date) until the bank confirms it: when the owner says which statement the bank put it on, set posted (the bank's posting date) with edit_transaction; never move the transaction's date for that. To set a card's cashback terms from OpenWallet, call card_terms_from_openwallet, check them with the owner, then set_card_details.`;
+Cards: for "which card should I use", call best_card; statements, cashback and fee waivers come from cards and card_statement. "How much more on each card" / "last day to spend": cards gives each group's room and the last safe day (statement date − the card's post margin), with the statement date and its official due date. A card purchase made after the last safe day counts on the NEXT statement (its budget, cashback and due date) until the bank confirms it: when the owner says which statement the bank put it on, set posted (the bank's posting date) with edit_transaction; never move the transaction's date for that. To set a card's cashback terms from OpenWallet, call card_terms_from_openwallet, check them with the owner, then set_card_details. The bank's own statements come as bank_statement (figures and every row, converted from the PDF on the owner's computer); there are no PDFs to read here.`;
 const CARDS_AFTER_SAVE =
   "Saved. Now give the owner one short line per card in cards_now: owed / limit, the statement's amount to pay and due date (or paid), budget left per cashback group, and the last safe day. If budget_left is \"no terms\", say so; never invent a budget.";
 const OPENWALLET_LINE = `
@@ -51,7 +53,7 @@ function cardViews(l: Ledger, asOf: string, opts: { includeClosed?: boolean } = 
       name: c.name,
       owed: c.owed,
       limit: c.limit ?? (c.limitAtLeast ? `at least ${c.limitAtLeast} (most ever owed; limit not set)` : null),
-      last_statement: c.last ? { date: c.last.close, amount_due: c.last.amountDue, paid: c.last.paid, to_pay: c.last.toPay, due: c.last.due, status: c.last.status, ...(c.last.bank !== null ? { bank: c.last.bank, diff: c.last.bankDiff } : {}) } : null,
+      last_statement: c.last ? { date: c.last.close, amount_due: c.last.amountDue, paid: c.last.paid, to_pay: c.last.toPay, due: c.last.due, status: c.last.status, ...(c.last.bank !== null ? { bank: c.last.bank, bank_source: c.last.bankSource, diff: c.last.bankDiff } : {}) } : null,
       this_period: c.current ? { from: c.current.from, purchases: c.current.purchases } : null,
       cashback: c.cashback
         ? {
@@ -379,7 +381,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
 
   server.registerTool(
     "card_statement",
-    { description: "One card statement in detail (default: the last closed one): opening, purchases, refunds, cashback, fees, payments, closing, due, paid, and its transactions.", inputSchema: z.object({ account: z.string(), statement_date: z.string().optional().describe("yyyy-mm-dd") }), annotations: ro },
+    { description: "One card statement in detail (default: the last closed one): opening, purchases, refunds, cashback, fees, payments, closing, due, paid, and its transactions. bank_statement (when the bank's statement is filed): where the bank's amount comes from, its figures, and the rows each side has that the other doesn't.", inputSchema: z.object({ account: z.string(), statement_date: z.string().optional().describe("yyyy-mm-dd") }), annotations: ro },
     wrap(async ({ account, statement_date }) => {
       const s = await snap();
       const all = statements(s.ledger, account, now());
@@ -395,7 +397,24 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
         const on = post > st.close ? "next statement" : post < st.from ? "earlier statement" : "this statement";
         return { counts_on: on, ...(t.posted ? {} : { why: "after the last safe day; set posted when the bank shows its date" }) };
       };
-      return { statement: st, transactions: txs.map((t) => ({ ...compactTx(t), kind: lineKind(t, account, map)?.kind, ...where(t) })), cashback: cashback(s.ledger, account, now()).find((p) => p.close === st.close) ?? null };
+      return { statement: st, bank_statement: bankStatementView(s.ledger, account, st, now()), transactions: txs.map((t) => ({ ...compactTx(t), kind: lineKind(t, account, map)?.kind, ...where(t) })), cashback: cashback(s.ledger, account, now()).find((p) => p.close === st.close) ?? null };
+    }),
+  );
+
+  server.registerTool(
+    "bank_statement",
+    {
+      description: "The bank's own statement for a card (figures and every row), converted from the PDF on the owner's computer. Use it to answer what the bank charged; prefer card_statement for what the ledger says.",
+      inputSchema: z.object({ account: z.string(), month: z.string().optional().describe("YYYY-MM of the statement's close date"), statement_date: z.string().optional().describe("yyyy-mm-dd, the statement date") }),
+      annotations: ro,
+    },
+    wrap(async ({ account, month, statement_date }) => {
+      const s = await snap();
+      const all = (cardsData(s.ledger).bankStatements ?? []).filter((f) => f.account === account);
+      const f = month ? all.find((x) => x.month === month) : statement_date ? bankStatementFor(all, account, statement_date) : [...all].sort((a, b) => a.month.localeCompare(b.month)).pop();
+      if (!f) throw new A.ActionError(`no converted statement for ${account}${month ? ` ${month}` : statement_date ? ` on ${statement_date}` : ""} (converted months: ${all.map((x) => x.month).slice(-12).join(", ") || "none"}); the owner files PDFs with \`ownledger statements add\` or converts them with \`ownledger statements convert --all\``);
+      const { pdf: _pdf, ...file } = f;
+      return file;
     }),
   );
 

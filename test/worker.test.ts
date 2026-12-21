@@ -96,3 +96,17 @@ describe("worker helpers", () => {
     }
   });
 });
+
+describe("what the Worker reads as text", () => {
+  it("takes the converted statements (imports/statements/<account>/<YYYY-MM>.yaml) but not other files there", async () => {
+    const { isDataFile, pickFiles } = await import("../src/worker/github.js");
+    for (const p of ["imports/statements/card/2026-10.yaml", "imports/statements/vib-familylink/2025-02.yaml"]) expect(isDataFile(p)).toBe(true);
+    for (const p of ["imports/statements/sources.yaml", "imports/statements/card/2026-10.pdf", "imports/statements/card/notes.yaml", "imports/statements/a/b/2026-10.yaml", "imports/statements/card/2026-13.yaml"]) expect(isDataFile(p)).toBe(false);
+    const { text, pathOnly } = pickFiles([
+      { path: "imports/statements/card/2026-10.yaml", type: "blob", sha: "y" },
+      { path: "imports/statements/card/2026-10.pdf", type: "blob", sha: "p" },
+    ]);
+    expect(text.map((e) => e.path)).toEqual(["imports/statements/card/2026-10.yaml"]);
+    expect(pathOnly).toEqual(["imports/statements/card/2026-10.pdf"]);
+  });
+});

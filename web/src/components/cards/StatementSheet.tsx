@@ -8,6 +8,7 @@ import { formatDate } from "@/lib/format";
 import { useMeta, useStatementDetail } from "@/lib/queries";
 import { namesFrom } from "@/lib/tx";
 import { KV } from "@/components/KV";
+import { useState } from "react";
 
 /** One statement period: its totals and every transaction on the card in it (a bottom sheet on a phone). */
 export function StatementSheet({ account, close, onClose }: { account: string; close: string | null; onClose: () => void }) {
@@ -16,6 +17,8 @@ export function StatementSheet({ account, close, onClose }: { account: string; c
   const { data, error, isLoading } = useStatementDetail(account, close);
   const names = namesFrom(useMeta().data);
   const s = data?.statement;
+  const [showBank, setShowBank] = useState(false); // the bank's rows (from its converted PDF) instead of the ledger's
+  const bank = data?.bank ?? null;
   return (
     <Sheet open={close !== null} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side={phone ? "bottom" : "right"} className={phone ? "max-h-[85svh] overflow-auto rounded-t-xl" : "overflow-auto sm:max-w-md"}>
@@ -55,6 +58,31 @@ export function StatementSheet({ account, close, onClose }: { account: string; c
                 <KV label={t("cards.closing")} className="font-medium"><Money amount={s.closing} /></KV>
                 {s.carried !== 0 && <KV label={t("cards.carried")}><Money amount={s.carried} /></KV>}
               </dl>
+              {bank && (
+                <div className="flex gap-1 text-sm" role="group">
+                  {[false, true].map((v) => (
+                    <button key={String(v)} type="button" onClick={() => setShowBank(v)} aria-pressed={showBank === v} className={`rounded-md border px-2 py-1 ${showBank === v ? "bg-muted font-medium" : "text-muted-foreground"}`}>
+                      {t(v ? "cards.bankRows" : "cards.ledgerRows")}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {bank && showBank ? (
+                <>
+                  {!bank.checkOk && <p className="text-sm text-warning">{t("cards.bankRowsUnchecked")}</p>}
+                  <ul className="divide-y">
+                    {bank.rows.map((r, i) => (
+                      <li key={i} className="flex items-baseline justify-between gap-3 px-2 py-1.5 text-sm">
+                        <span className="min-w-0 flex-1">
+                          <span className="text-muted-foreground">{formatDate(r.date, lang)}</span> {r.description}
+                        </span>
+                        <Money amount={r.amount} />
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+              <>
               <ul>
                 {data.transactions.map((tx) => (
                   <li key={tx.id} className="flex flex-col">
@@ -69,6 +97,8 @@ export function StatementSheet({ account, close, onClose }: { account: string; c
                 ))}
               </ul>
               {data.transactions.length === 0 && <p className="text-sm text-muted-foreground">{t("tx.emptyFiltered")}</p>}
+              </>
+              )}
             </>
           )}
         </div>
