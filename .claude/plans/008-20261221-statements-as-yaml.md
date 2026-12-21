@@ -1,6 +1,6 @@
 # 008: Bank statements as YAML the connector can read
 
-Written: 2026-12-21. Status: In progress (run started 2026-12-21)
+Written: 2026-12-21. Status: Done 2026-12-21
 Depends on: none (needs 2.7.1, released 2026-12-21)
 Related: plan 004 (statement PDFs: collect, file, check), plan 005 (reconcile), `src/node/statement-rows.ts`
 
@@ -187,8 +187,8 @@ Say "run plan 008". The run does every step without asking, in order, and ticks 
 - [x] 3. Engine uses bank figures
 - [x] 4. Worker + connector
 - [x] 5. Docs
-- [x] 6. Release 2.8.0 + deploy (bump committed; release, npm and deploy results below)
-- [ ] 7. my-money converted and pushed
+- [x] 6. Release 2.8.0 + deploy
+- [x] 7. my-money converted and pushed
 
 Decisions taken by the rules:
 
@@ -200,8 +200,17 @@ Decisions taken by the rules:
 - The bank amount from a file is its closing figure (0 when the card is in credit) whether or not `check.ok`; a typed amount still wins.
 - `src/node/reconcile.ts` moved to `src/modules/cards/reconcile.ts` (no Node APIs) so the Worker can use it; `readDataDir` now also reads the statement YAMLs and lists PDFs by path, like the Worker.
 - Dashboard: the statement sheet gets a Ledger / Bank's rows toggle (only when a converted statement exists).
+- Step 6: commit 2af4cb1 `2.8.0`; GitHub release v2.8.0; Publish run succeeded (44 s); `npm view ownledger@2.8.0` saw it after about 2.5 min. my-money: `ownledger@^2.8.0` committed (00b6912), `npm run deploy` ok (Worker answers, OAuth metadata ok), pushed.
+- Step 7 (my-money cd78654, pushed): 132 statements converted (117 when the run began; the owner's other session filed UOB One's 15 meanwhile): 103 check ok, 29 not ok. `statements check vib-familylink 2026-12`: bank's amount 1,590,167 (typed), no difference. No `card_bank_diff` attention item appears. Where the converted figure differs from the ledger by more than 1,000 on older statements (about 70 statements across 9 cards: msb-vs 17, hsbc 14, vib 9, woori 9, kbank 6 …), that is ledger data: not touched, for a data session; `statements reconcile <card>` lists them.
+- Found after the release: `ownledger check` warned "name should be <YYYY-MM>.pdf" for every YAML (132 warnings, no error). Fixed on main (00eaa3b, test added) but NOT released: a 2.8.1 release and a my-money bump were not in the approval.
+- Not ok, by bank: hsbc-travelone 2025-08 to 2025-12 (the bank's balance leaves out the Shopee instalment line / a payment that isn't printed as a row); msb-vs 2026-01; sacom-cashback 2026-09, 2026-10 (small gaps); tech-spark 2025-03 to 2025-06 and 2026-02 (Techcombank's debit/credit columns and a row whose amount is glued to its description); woori-gold 2026-06 (a Shopee row the bank billed on another statement); uob-one all 15 (dates written "29 NOV 2026" are not read, so no figures). Their YAML is still written with `check.ok: false` and notes; the connector does not line up their rows.
 
 Left for the owner:
+
+- Release 2.8.1 (the `check` warning fix, 00eaa3b) and bump my-money; or do it with the next change.
+- UOB One: month-name dates ("29 NOV 2026", "31 DEC 26") in `datesOf` and the row/figure readers, then `statements convert uob-one --force`.
+- Techcombank (tech-spark): debit/credit column amounts and amount-glued-to-description rows; HSBC instalment lines.
+- Statements where the converted bank figure differs from the ledger (data fixes, separate session).
 
 ## End
 
