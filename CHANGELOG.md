@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.8.3 (2026-12-21)
+
+- **Statement-day history:** when a bank moves a card's statement date, `details.statement_history:
+  [{until: yyyy-mm-dd, statement_day, due_day}]` keeps the old dates: statements closing on or before `until` use the old
+  statement and due days, later ones the current ones. Statement periods, due dates, cashback periods, late-purchase
+  posting and instalments all follow it.
+- **Bare-number summaries** (MSB): the amount due is the summary line's last column (it includes the instalment due),
+  not the second one.
+
 ## 2.8.2 (2026-12-21)
 
 - **Points tables:** a statement that prints its points as a table (UOB: earned, adjusted, redeemed, outstanding

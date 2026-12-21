@@ -1,5 +1,5 @@
 import type { BankStatementFile } from "./bank-statements.js";
-import type { Account, Ledger } from "../../engine/types.js";
+import type { Account, ISODate, Ledger } from "../../engine/types.js";
 import { day, int, num, str } from "../util.js";
 
 /* ------------------------------------------------------------------ the card terms in an account's details */
@@ -44,6 +44,8 @@ export interface FeeWaiver {
 export interface CardTerms {
   statementDay: number | null;
   dueDay: number | null;
+  /** Earlier statement/due days, oldest first: closes on or before `until` used them (a bank moved the statement date). */
+  statementHistory: { until: ISODate; statementDay: number; dueDay: number | null }[];
   limit: number | null;
   bank: string | null;
   last4: string | null;
@@ -108,6 +110,10 @@ export function termsOf(a: Account, record?: CardRecord): CardTerms {
   return {
     statementDay: day(d.statement_day) ?? null,
     dueDay: day(d.due_day) ?? null,
+    statementHistory: (Array.isArray(d.statement_history) ? (d.statement_history as Record<string, unknown>[]) : [])
+      .map((h) => ({ until: String(h?.until ?? "") as ISODate, statementDay: day(h?.statement_day) ?? 0, dueDay: day(h?.due_day) ?? null }))
+      .filter((h) => /^\d{4}-\d{2}-\d{2}$/.test(h.until) && h.statementDay > 0)
+      .sort((x, y) => (x.until < y.until ? -1 : 1)),
     limit: int(d.limit) ?? null,
     bank: str(d.bank) ?? record?.bank ?? null,
     last4: str(d.number_last4) ?? record?.last4 ?? null,

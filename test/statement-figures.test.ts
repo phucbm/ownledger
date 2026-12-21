@@ -61,7 +61,18 @@ Primary Card Number      Points       Points         Points       Outstanding   
 4111 11XX XXXX 9999      1,200        0              0            54,321          0           31 DEC 26
 `;
 
+// MSB-like bare summary: previous, new charges, fees, paid, …, amount due (the last column)
+const BARE_DUE = `
+21/04/2026 - 20/05/2026  1,700,000
+2,000,000  4,000,000  0  0  2,000,000  5,900,000
+05/06/2026
+`;
+
 describe("month names and points", () => {
+  it("a bare summary's amount due is its last column", () => {
+    expect(statementFigures(linesFromText(BARE_DUE), { month: "2026-05" }).figures).toMatchObject({ previous: 2000000, closing: 5900000, minimum: 1700000 });
+  });
+
   it("reads the outstanding balance from a points table", () => {
     expect(statementFigures(linesFromText(POINTS_TABLE), { month: "2026-11" }).figures.points).toBe(54321);
   });

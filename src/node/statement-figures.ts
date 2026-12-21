@@ -219,7 +219,8 @@ function summaryBlock(lines: Line[], near: ISODate, base?: string): SummaryBlock
     const head = lines[i]!.map((c) => amt(c.text, base)).filter((a): a is Amount => !!a);
     const nums = lines[i + 1]!.map((c) => amt(c.text, base));
     if (head.length !== 1 || nums.length < 4 || nums.some((a) => !a)) continue;
-    const out: SummaryBlock = { previous: signed(nums[0]!), closing: signed(nums[1]!), minimum: signed(head[0]!) };
+    // previous balance first, the amount due last (MSB: previous, new charges, fees, paid, …, amount due = next statement's previous)
+    const out: SummaryBlock = { previous: signed(nums[0]!), closing: signed(nums[nums.length - 1]!), minimum: signed(head[0]!) };
     const due = lines[i + 2]?.length === 1 ? datesOf(lines[i + 2]![0]!.text, near)[0] : undefined;
     if (due) out.due = due;
     const lim = lines[i + 3]?.map((c) => amt(c.text, base));

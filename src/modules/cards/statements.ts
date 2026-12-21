@@ -43,10 +43,55 @@ export function dueAfter(c: ISODate, dd: number): ISODate {
   return dayIn(ny, nm, dd);
 }
 
+/* A card's statement dates over time: earlier statement days (statement_history) up to their `until`, then the current one. */
+
+type Regime = { until: ISODate | null; sd: number; dd: number | null };
+const regimesOf = (t: CardTerms): Regime[] => [...t.statementHistory.map((h) => ({ until: h.until, sd: h.statementDay, dd: h.dueDay })), { until: null, sd: t.statementDay ?? 1, dd: t.dueDay }];
+
+/** The first statement date on or after d, across statement-day changes. */
+export function closeOnOrAfterT(d: ISODate, t: CardTerms): ISODate {
+  if (!t.statementHistory.length) return closeOnOrAfter(d, t.statementDay ?? 1);
+  for (const r of regimesOf(t)) {
+    if (r.until && d > r.until) continue;
+    const c = closeOnOrAfter(d, r.sd);
+    if (r.until && c > r.until) {
+      d = addDays(r.until, 1);
+      continue;
+    }
+    return c;
+  }
+  return closeOnOrAfter(d, t.statementDay ?? 1);
+}
+
+export const nextCloseT = (c: ISODate, t: CardTerms): ISODate => (t.statementHistory.length ? closeOnOrAfterT(addDays(c, 1), t) : nextClose(c, t.statementDay ?? 1));
+
+/** The statement date before c, across statement-day changes. */
+export function prevCloseT(c: ISODate, t: CardTerms): ISODate {
+  if (!t.statementHistory.length) return prevClose(c, t.statementDay ?? 1);
+  const d = addDays(c, -1);
+  let best: ISODate | null = null;
+  let after: ISODate | null = null; // the previous regime's `until`
+  for (const r of regimesOf(t)) {
+    const top = r.until && r.until < d ? r.until : d;
+    let x = closeOnOrAfter(top, r.sd);
+    if (x > top) x = prevClose(x, r.sd);
+    if ((!after || x > after) && (!best || x > best)) best = x;
+    after = r.until;
+    if (!r.until) break;
+  }
+  return best ?? prevClose(c, t.statementDay ?? 1);
+}
+
+/** The due date of the statement closing on c, with the due day of its time. */
+export function dueAfterT(c: ISODate, t: CardTerms): ISODate | null {
+  const r = regimesOf(t).find((x) => !x.until || c <= x.until)!;
+  return r.dd ? dueAfter(c, r.dd) : null;
+}
+
 /** Pay a purchase made on `date` by this date to pay no interest: the due date of the statement it falls into. */
 export function interestFreeUntil(t: CardTerms, date: ISODate): ISODate | null {
   if (!t.statementDay || !t.dueDay) return null;
-  return dueAfter(closeOnOrAfter(date, t.statementDay), t.dueDay);
+  return dueAfterT(closeOnOrAfterT(date, t), t);
 }
 
 /* ------------------------------------------------------------------ which statement a purchase lands on */
@@ -71,7 +116,7 @@ export function postDate(x: Transaction, kind: LineKind | undefined, t: CardTerm
   const posted = postedOf(x);
   if (posted) return posted;
   if (!t.statementDay || (kind !== "purchase" && kind !== "refund")) return x.date;
-  const c = closeOnOrAfter(x.date, t.statementDay);
+  const c = closeOnOrAfterT(x.date, t);
   return x.date > safeUntilOf(c, t) ? addDays(c, 1) : x.date;
 }
 
@@ -217,12 +262,12 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
   };
   const closes: ISODate[] = [];
   const first = txs.reduce((m, x) => (postOf.get(x)! < m ? postOf.get(x)! : m), txs[0]!.date);
-  for (let c = closeOnOrAfter(first, sd); c <= asOf; c = nextClose(c, sd)) closes.push(c);
+  for (let c = closeOnOrAfterT(first, t); c <= asOf; c = nextCloseT(c, t)) closes.push(c);
 
   const out: Statement[] = [];
-  const periods: { from: ISODate; close: ISODate; open: boolean }[] = closes.map((c) => ({ from: addDays(prevClose(c, sd), 1), close: c, open: false }));
+  const periods: { from: ISODate; close: ISODate; open: boolean }[] = closes.map((c) => ({ from: addDays(prevCloseT(c, t), 1), close: c, open: false }));
   const lastClose = closes[closes.length - 1];
-  if (!lastClose || lastClose < asOf) periods.push({ from: lastClose ? addDays(lastClose, 1) : addDays(prevClose(closeOnOrAfter(first, sd), sd), 1), close: asOf, open: true });
+  if (!lastClose || lastClose < asOf) periods.push({ from: lastClose ? addDays(lastClose, 1) : addDays(prevCloseT(closeOnOrAfterT(first, t), t), 1), close: asOf, open: true });
 
   for (const p of periods) {
     const s: Statement = {
@@ -244,7 +289,7 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
       else s.adjust += -k.amount;
     }
     s.closing = owedAt(p.close);
-    s.deferred = deferredAt(ins, p.close, t.dueDay ? dueAfter(p.close, t.dueDay) : p.close);
+    s.deferred = deferredAt(ins, p.close, dueAfterT(p.close, t) ?? p.close);
     if (!p.open) {
       const computed = Math.max(0, s.closing - s.deferred);
       const typed = bankAmounts.get(p.close);
@@ -255,8 +300,8 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
       s.bankSource = typed !== undefined ? "typed" : fileAmount !== null ? "file" : null;
       s.bankDiff = bank === undefined ? null : computed - bank;
       s.amountDue = bank ?? computed;
-      s.due = t.dueDay ? dueAfter(p.close, t.dueDay) : null;
-      const until = nextClose(p.close, sd) < asOf ? nextClose(p.close, sd) : asOf;
+      s.due = dueAfterT(p.close, t);
+      const until = nextCloseT(p.close, t) < asOf ? nextCloseT(p.close, t) : asOf;
       for (const x of txs) {
         if (x.date <= p.close || x.date > until) continue;
         const k = lineKind(x, account, cats);
@@ -341,12 +386,11 @@ export function openClose(asOf: ISODate, sd: number): ISODate {
 }
 
 /** Cashback periods: the statement periods (credit) or monthly cycles from statement_day (debit cards). */
-function cyclesFor(l: Ledger, account: string, sd: number, asOf: ISODate, from: ISODate): { from: ISODate; close: ISODate; open: boolean }[] {
-  void l;
+function cyclesFor(t: CardTerms, asOf: ISODate, from: ISODate): { from: ISODate; close: ISODate; open: boolean }[] {
   const out: { from: ISODate; close: ISODate; open: boolean }[] = [];
-  let c = closeOnOrAfter(from, sd);
-  for (; c <= asOf; c = nextClose(c, sd)) out.push({ from: addDays(prevClose(c, sd), 1), close: c, open: false });
-  out.push({ from: addDays(prevClose(c, sd), 1), close: asOf, open: true });
+  let c = closeOnOrAfterT(from, t);
+  for (; c <= asOf; c = nextCloseT(c, t)) out.push({ from: addDays(prevCloseT(c, t), 1), close: c, open: false });
+  out.push({ from: addDays(prevCloseT(c, t), 1), close: asOf, open: true });
   return out;
 }
 
@@ -380,7 +424,7 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
   const hasMerchantRules = cb.rules.some((r) => r.merchants.length);
   const credit = a.type === "credit_card" && t.statementDay !== null;
   const out: CashbackPeriod[] = [];
-  for (const p of cyclesFor(l, account, sd, asOf, txs[0]!.date)) {
+  for (const p of cyclesFor(t, asOf, txs[0]!.date)) {
     // one group per rule (by its index), "base" for everything else
     const groups = new Map<string, { rule: CashbackRule | null; spend: number; categories: Set<string> }>();
     let spend = 0;
@@ -451,7 +495,7 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
       r.categories.push(...g.categories.filter((c) => !r.categories.includes(c)));
       byRateMap.set(String(g.rate), r);
     }
-    const payBy = cb.paid_on.kind === "next_statement" ? nextClose(p.open ? closeOnOrAfter(p.close, sd) : p.close, sd) : addDays(p.close, cb.paid_on.days);
+    const payBy = cb.paid_on.kind === "next_statement" ? nextCloseT(p.open ? closeOnOrAfterT(p.close, t) : p.close, t) : addDays(p.close, cb.paid_on.days);
     const winFrom = p.open ? payBy : addDays(p.close, 1);
     const received = p.open ? 0 : cashbackIn(txs, account, cats, winFrom, payBy).reduce((s, x) => s + x.amount, 0);
     const row: CashbackPeriod = {

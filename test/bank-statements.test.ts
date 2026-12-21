@@ -75,4 +75,15 @@ describe("the bank's figures from converted statements", () => {
     const anchored = points(ledger({ "data/accounts.yaml": pts, "imports/statements/plain/2026-01.yaml": file, "imports/statements/plain/2026-01.pdf": "" }).ledger, "plain", "2026-03-01")!;
     expect(anchored).toMatchObject({ balance: 55555, bank: { close: "2026-01-20", points: 55555 } });
   });
+
+  it("a card whose bank moved the statement day: closes follow the old day until the change", () => {
+    const moved = "- {id: bank, name: Bank, type: bank}\n- {id: plain, name: Plain Card, type: credit_card, details: {statement_day: 10, due_day: 4, statement_history: [{until: 2026-01-20, statement_day: 20, due_day: 5}]}}\n";
+    const st = statements(ledger({ "data/accounts.yaml": moved }).ledger, "plain", "2026-03-15");
+    expect(st.filter((s) => !s.open).map((s) => [s.from, s.close, s.due])).toEqual([
+      ["2025-12-21", "2026-01-20", "2026-02-05"],
+      ["2026-01-21", "2026-02-10", "2026-03-04"],
+      ["2026-02-11", "2026-03-10", "2026-04-04"],
+    ]);
+    expect(st[0]).toMatchObject({ purchases: 2000000, amountDue: 2000000 });
+  });
 });
