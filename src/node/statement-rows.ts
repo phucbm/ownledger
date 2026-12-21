@@ -109,6 +109,7 @@ export const DEFAULT_CREDIT_WORDS = ["payment", "refund", "cashback", "cash back
 export const DEFAULT_SKIP_WORDS = [
   "due date", "statement date", "payment due", "minimum", "opening balance", "previous balance", "credit limit", "available", "total",
   "ngay sao ke", "han thanh toan", "toi thieu", "du no dau ky", "han muc", "tong cong",
+  "ngay lap bang", "du no thang truoc", "last month balance", "thanh toan truoc",
 ];
 
 const DATE_RE = /(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\d/.-])|(?<![\d/.-])(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?![\d/.-])/g;
@@ -181,6 +182,8 @@ const hasWord = (text: string, words: string[]) => {
 
 export interface StatementRow {
   date: ISODate;
+  /** The bank's posting date, when the row prints two dates (the first is the purchase date) and they differ. */
+  posted?: ISODate;
   /** On the card, like the ledger: negative = spent (a charge), positive = paid back, refunded, cashback. */
   amount: number;
   description: string;
@@ -199,8 +202,8 @@ export interface ParsedStatement {
 /** Where a "credit" column header sits, if the statement has separate debit and credit columns. */
 function creditColumn(lines: Line[]): { debit: Cell; credit: Cell } | null {
   for (const l of lines) {
-    const d = l.find((c) => /^(debit|ghi no|no|dr|so tien ghi no)$/.test(plain(c.text)));
-    const c = l.find((x) => /^(credit|ghi co|co|cr|so tien ghi co)$/.test(plain(x.text)));
+    const d = l.find((c) => /^((debit|ghi no|no|dr|so tien ghi no)( \(vnd\))?|ghi no \(vnd\) .*)$/.test(plain(c.text)));
+    const c = l.find((x) => /^((credit|ghi co|co|cr|so tien ghi co)( \(vnd\))?|ghi co \(vnd\) .*)$/.test(plain(x.text)));
     if (d && c) return { debit: d, credit: c };
   }
   return null;
@@ -261,20 +264,38 @@ export function parseStatement(lines: Line[], period: { from: ISODate; close: IS
     // a row starts with a date in its first two cells
     const head = l.slice(0, 2).filter((c) => STARTS_WITH_DATE.test(c.text)).flatMap((c) => datesOf(c.text, period.close));
     const date = head[0];
-    if (!date || date < lo || date > hi) return;
+    const posted = head[1] && head[1] !== date ? head[1] : undefined;
+    // an instalment keeps its purchase date from months ago: the posting date says where it belongs
+    const inWindow = (d: ISODate | undefined) => !!d && d >= lo && d <= hi;
+    if (!date || !(inWindow(date) || inWindow(posted))) return;
+    if (posted && posted > hi) return; // a second date in the future is a due date (an instalment schedule), not a posting date
     const text = l.map((c) => c.text).join(" ");
-    if (hasWord(text, skips) || DATE_RANGE_RE.test(plain(text))) return;
+    // a header ("Statement date  10/03/2026") has its label first; a row starts with its date, and its description may use the same words ("fee for changing the statement date")
+    const dateFirst = STARTS_WITH_DATE.test(l[0]!.text);
+    if (hasWord(text, dateFirst ? layout.skip_words ?? [] : skips) || DATE_RANGE_RE.test(plain(text))) return;
     const amounts: { cell: Cell; a: Amount }[] = [];
     const desc: string[] = [];
+    let foreign = false; // a currency code of another currency: the amount on the line is the original amount of a foreign purchase
     for (const c of l) {
       const stripped = c.text.replace(DATE_RE, "").trim();
       if (!stripped) continue; // a date cell
       const a = amountOf(c.text);
       if (billed(a)) {
         if (a.value) amounts.push({ cell: c, a }); // a 0 is an empty column (no discount), not the row's amount
-      } else if (!a && !isCurrency(stripped)) desc.push(stripped);
+      } else if (!a && isCurrency(stripped)) {
+        if (!base || stripped.trim() !== base.toUpperCase()) foreign = true;
+      } else if (!a && !/^[.,]\d{1,2}$/.test(stripped)) desc.push(stripped);
     }
-    if (!amounts.length) return;
+    // "USD 22.22" printed apart from the billed amount: a small amount with cents next to another currency's code is the original, not the billed VND
+    let original = false;
+    if (foreign) {
+      for (let k = amounts.length - 1; k >= 0; k--) {
+        const t = amounts[k]!.cell.text.trim();
+        if (/^\d{1,3}[.,]\d{1,2}\s*[+-]?$/.test(t) && !/^\d{1,3}[.,]0{1,2}\s*[+-]?$/.test(t)) (amounts.splice(k, 1), (original = true));
+      }
+    }
+    if (!amounts.length || (original && !desc.length)) return; // a bare line of dates and the original amount
+    if (!inWindow(date) && !desc.length) return; // only a row with its own description (an instalment) may keep an old date; a bare line of dates is a table of contract terms
     // no description on the row itself: the bank wrapped it onto the lines around it (lines with no date and no amount)
     if (!desc.length) {
       for (const n of [lines[i - 1], lines[i + 1]]) {
@@ -290,7 +311,7 @@ export function parseStatement(lines: Line[], period: { from: ISODate; close: IS
     if (pick.a.sign === -1) credit = "mark";
     else if (pick.a.sign === 0 && cols && offset(pick.cell, cols.credit) < offset(pick.cell, cols.debit)) credit = "column";
     else if (pick.a.sign === 0 && hasWord(description, credits)) credit = "word";
-    rows.push({ date, amount: credit ? pick.a.value : -pick.a.value, description, ...(credit ? { credit } : {}), line: i });
+    rows.push({ date, ...(posted ? { posted } : {}), amount: credit ? pick.a.value : -pick.a.value, description, ...(credit ? { credit } : {}), line: i });
   });
   return { rows, closing, ...(closingLabel ? { closingLabel } : {}) };
 }
