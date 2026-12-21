@@ -10,6 +10,8 @@ import { readDataDir } from "../node/files.js";
 import { plan } from "../engine/actions.js";
 import { yamlText } from "../engine/write.js";
 import { STATEMENTS_FILE, withBankAmounts } from "../modules/cards/terms.js";
+import { loadBankStatements, STATEMENT_FILE_VERSION } from "../modules/cards/bank-statements.js";
+import { convertPdf, sha256 } from "../node/statement-yaml.js";
 import { reconcile, type FiledStatement, type ReconcileResult } from "../node/reconcile.js";
 import { linesText, parseStatement, pdfLines } from "../node/statement-rows.js";
 import {
@@ -30,8 +32,11 @@ const USAGE = `Usage:
   ownledger statements add <account-id> <file.pdf>... [--month YYYY-MM] [--dir <repo>] [--yes] [--no-commit]
       Unlock (password from ${ENV_FILE}) and file the bank's statement PDFs as ${STATEMENTS_DIR}/<account-id>/<YYYY-MM>.pdf.
       YYYY-MM is the month of the statement's close date, read from the PDF unless --month is given. Preview unless --yes.
+  ownledger statements convert <account-id> [<YYYY-MM>] | --all [--dir <repo>] [--force] [--yes] [--no-commit]
+      Make each filed PDF's twin ${STATEMENTS_DIR}/<account-id>/<YYYY-MM>.yaml (the bank's figures and every row, for the
+      connector and the engine). Skips a PDF whose YAML is up to date (--force rebuilds). Preview unless --yes.
   ownledger statements list [<account-id>] [--dir <repo>]
-      Which months each card has, and which are missing between the first and the last.
+      Which months each card has, which are missing between the first and the last, and which are converted to YAML.
   ownledger statements check <account-id> <YYYY-MM> [--dir <repo>] [--json]
       One statement's rows and text (columns kept) next to ownledger's figures and transactions for the same period.
   ownledger statements reconcile <account-id> [--from YYYY-MM] [--to YYYY-MM] [--dir <repo>] [--json] [--save-bank-amounts [--yes]]
@@ -62,6 +67,7 @@ export async function cmdStatements(args: string[]): Promise<number> {
   const [sub, ...rest] = args;
   const root = resolve(opt(rest, "--dir") ?? ".");
   if (sub === "add") return add(root, rest);
+  if (sub === "convert") return convert(root, rest);
   if (sub === "list") return list(root, positional(rest)[0]);
   if (sub === "check") return check(root, rest);
   if (sub === "reconcile") return reconcileCmd(root, rest);
@@ -162,11 +168,21 @@ async function add(root: string, args: string[]): Promise<number> {
     return failed ? 1 : 0;
   }
   const paths: string[] = [];
+  const bank = termsOf(l.accounts.find((a) => a.id === account)!, recordFor(l, account)).bank;
   for (const p of news) {
     const rel = `${STATEMENTS_DIR}/${account}/${p.month}.pdf`;
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), p.bytes!);
     paths.push(rel);
+    try {
+      const c = await convertPdf(p.bytes!, { account, month: p.month!, bank, base: l.meta.base, layout: sources[account], today: todayIn() });
+      const y = rel.replace(/\.pdf$/, ".yaml");
+      writeFileSync(join(root, y), c.text);
+      paths.push(y);
+      if (!c.file.check.ok) console.log(`! ${y}: the rows don't add up to the bank's figures yet (${c.file.check.notes.join("; ") || "see check in the file"}); the PDF is filed anyway`);
+    } catch (e) {
+      console.log(`! ${rel}: could not convert to YAML (${e instanceof Error ? e.message : e}); rebuild with \`ownledger statements convert ${account} ${p.month}\``);
+    }
   }
   console.log(`\n✓ Filed: ${paths.join(", ")}`);
   if (existsSync(join(root, ".git")) && !args.includes("--no-commit")) {
@@ -183,20 +199,98 @@ async function add(root: string, args: string[]): Promise<number> {
 async function list(root: string, only?: string): Promise<number> {
   const l = ledgerAt(root);
   const { files, warnings } = scanStatements(root, new Set(l.accounts.map((a) => a.id)));
+  const yamls = new Map(loadBankStatements(readDataDir(root), []).map((y) => [`${y.account}|${y.month}`, y]));
   const by = new Map<string, string[]>();
   for (const f of files) if (!only || f.account === only) (by.get(f.account) ?? by.set(f.account, []).get(f.account)!).push(f.month);
   if (!by.size) {
     console.log(only ? `No statements filed for ${only}.` : `No statements filed (${STATEMENTS_DIR}/<account-id>/<YYYY-MM>.pdf).`);
+  } else if (only) {
+    const months = by.get(only)!.sort();
+    const miss = missingMonths(months);
+    console.log(`| month | pdf | yaml | check | note |\n|---|---|---|---|---|`);
+    for (const m of months) {
+      const y = yamls.get(`${only}|${m}`);
+      console.log(`| ${m} | ✓ | ${y ? "✓" : "—"} | ${y ? (y.check.ok ? "ok" : "not ok") : ""} | ${y && !y.check.ok ? y.check.notes.join("; ").replace(/\|/g, "/").slice(0, 120) : ""} |`);
+    }
+    console.log(`\nMissing between the first and the last: ${miss.join(", ") || "none"}`);
   } else {
-    console.log("| account | statements | from | to | missing |\n|---|---|---|---|---|");
+    console.log("| account | statements | from | to | missing | yaml | ok | not ok |\n|---|---|---|---|---|---|---|---|");
     for (const [acc, months] of [...by].sort()) {
       const s = months.sort();
       const miss = missingMonths(s);
-      console.log(`| ${acc} | ${s.length} | ${s[0]} | ${s[s.length - 1]} | ${miss.join(", ") || "—"} |`);
+      const ys = s.map((m) => yamls.get(`${acc}|${m}`));
+      const notOk = s.filter((m, i) => ys[i] && !ys[i]!.check.ok);
+      console.log(`| ${acc} | ${s.length} | ${s[0]} | ${s[s.length - 1]} | ${miss.join(", ") || "—"} | ${ys.filter(Boolean).length} | ${ys.filter((y) => y?.check.ok).length} | ${notOk.join(", ") || "—"} |`);
     }
   }
   for (const w of warnings) console.log(`! ${w}`);
   return 0;
+}
+
+/* ------------------------------------------------------------------ convert */
+
+async function convert(root: string, args: string[]): Promise<number> {
+  const [account, month] = positional(args);
+  const all = args.includes("--all");
+  if ((!all && !account) || (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+    console.log(USAGE);
+    return 2;
+  }
+  const l = ledgerAt(root);
+  const ids = new Set(l.accounts.map((a) => a.id));
+  if (account && !ids.has(account)) {
+    console.error(`No account "${account}" in data/accounts.yaml.`);
+    return 1;
+  }
+  const sources = readSources(root);
+  const force = args.includes("--force");
+  const targets = scanStatements(root, ids).files.filter((f) => ids.has(f.account) && (all || (f.account === account && (!month || f.month === month))));
+  if (!targets.length) {
+    console.error(`No statement PDFs to convert${account ? ` for ${account}${month ? " " + month : ""}` : ""}.`);
+    return 1;
+  }
+  const today = todayIn();
+  const rows: { path: string; status: string; ok: string; note: string }[] = [];
+  const writes: { path: string; text: string }[] = [];
+  let failed = 0;
+  for (const f of targets) {
+    const yamlPath = f.path.replace(/\.pdf$/, ".yaml");
+    try {
+      const bytes = new Uint8Array(readFileSync(join(root, f.path)));
+      const had = existsSync(join(root, yamlPath)) ? readFileSync(join(root, yamlPath), "utf8") : null;
+      const hadFile = had ? loadBankStatements({ [yamlPath]: had }, [])[0] : undefined;
+      if (!force && hadFile && hadFile.source_sha256 === sha256(bytes) && hadFile.version === STATEMENT_FILE_VERSION) {
+        rows.push({ path: yamlPath, status: "up to date", ok: hadFile.check.ok ? "ok" : "not ok", note: "" });
+        continue;
+      }
+      const a = l.accounts.find((x) => x.id === f.account)!;
+      const c = await convertPdf(bytes, { account: f.account, month: f.month, bank: termsOf(a, recordFor(l, f.account)).bank, base: l.meta.base, layout: sources[f.account], today });
+      writes.push({ path: yamlPath, text: c.text });
+      rows.push({ path: yamlPath, status: had ? "changed" : "new", ok: c.file.check.ok ? "ok" : "not ok", note: c.file.check.ok ? "" : c.file.check.notes.join("; ") });
+    } catch (e) {
+      failed++;
+      rows.push({ path: yamlPath, status: "error", ok: "", note: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  console.log("| file | status | check | note |\n|---|---|---|---|");
+  for (const r of rows) console.log(`| ${r.path} | ${r.status} | ${r.ok} | ${r.note.replace(/\|/g, "/").slice(0, 160)} |`);
+  const ok = rows.filter((r) => r.ok === "ok").length;
+  console.log(`\n${rows.length} statement(s): ${writes.length} to write, ${rows.filter((r) => r.status === "up to date").length} up to date, ${failed} failed; check ok ${ok}, not ok ${rows.filter((r) => r.ok === "not ok").length}.`);
+  if (!writes.length) return failed ? 1 : 0;
+  if (!args.includes("--yes")) {
+    console.log(`\nPreview only: nothing written. Run again with --yes to write ${writes.length} file(s)${existsSync(join(root, ".git")) ? " and commit" : ""}.`);
+    return failed ? 1 : 0;
+  }
+  for (const w of writes) writeFileSync(join(root, w.path), w.text);
+  console.log(`\n✓ Wrote ${writes.length} file(s).`);
+  if (existsSync(join(root, ".git")) && !args.includes("--no-commit")) {
+    const names = writes.map((w) => w.path.split("/").slice(-2).join("/").replace(/\.yaml$/, ""));
+    const msg = `Statements as YAML: ${writes.length <= 4 ? names.join(", ") : `${writes.length} statements`}`;
+    execFileSync("git", ["add", ...writes.map((w) => w.path)], { cwd: root });
+    execFileSync("git", ["commit", "-q", "-m", msg], { cwd: root, stdio: "inherit" });
+    console.log(`✓ Committed: ${msg}`);
+  }
+  return failed ? 1 : 0;
 }
 
 /* ------------------------------------------------------------------ check */
