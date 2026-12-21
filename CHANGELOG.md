@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.8.2 (2026-12-21)
+
+- **Points tables:** a statement that prints its points as a table (UOB: earned, adjusted, redeemed, outstanding
+  balance, expiring) gives its outstanding balance as `figures.points`, so the card's points count from the bank's figure.
+
 ## 2.8.1 (2026-12-21)
 
 - **Points from the bank:** a converted statement keeps the bank's points balance (`figures.points`, e.g. Woori's

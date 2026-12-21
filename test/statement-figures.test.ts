@@ -52,7 +52,20 @@ POST DATE   TRANSACTION DATE   DESCRIPTION                 AMOUNT (VND)
             TOTAL BALANCE                                  300,000
 `;
 
+// a points table, headers over several lines (made up)
+const POINTS_TABLE = `
+REWARDS POINT SUMMARY
+Primary Card Number      Points       Points         Points       Outstanding     Expiring    Expiring
+                         Regular      Adjustement    Redeemed     Points          Points      Date
+                         Earned                                   Balance
+4111 11XX XXXX 9999      1,200        0              0            54,321          0           31 DEC 26
+`;
+
 describe("month names and points", () => {
+  it("reads the outstanding balance from a points table", () => {
+    expect(statementFigures(linesFromText(POINTS_TABLE), { month: "2026-11" }).figures.points).toBe(54321);
+  });
+
   it("reads dates written with the month's name, and the points balance", () => {
     const lines = linesFromText(NAMED);
     const f = statementFigures(lines, { month: "2026-11" });

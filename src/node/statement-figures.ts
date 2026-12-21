@@ -143,6 +143,12 @@ export function statementFigures(lines: Line[], opts: { month: string; closing?:
     if (v !== null) figures[key] = v;
   }
 
+  // a points table (UOB): the "outstanding points balance" column, read from the row under its headers
+  if (figures.points === undefined) {
+    const v = pointsColumn(lines, opts.base);
+    if (v !== null) figures.points = v;
+  }
+
   // some statements print their summary as bare numbers (the labels are pictures): a period line with one amount (the minimum),
   // then a line of amounts (previous balance, closing balance …), the due date, and the limit and what is left of it
   const block = summaryBlock(lines, near, opts.base);
@@ -219,6 +225,26 @@ function summaryBlock(lines: Line[], near: ISODate, base?: string): SummaryBlock
     const lim = lines[i + 3]?.map((c) => amt(c.text, base));
     if (lim && lim.length === 2 && lim.every((a) => a)) (out.limit = signed(lim[0]!)), (out.available = signed(lim[1]!));
     return out;
+  }
+  return null;
+}
+
+/**
+ * The points balance in a points table: a header cell "Outstanding" (or "Hiện Có") with "Points" in the header lines
+ * around it, and the first row below (within 6 lines) with 3 or more amounts; the amount under that header wins.
+ */
+function pointsColumn(lines: Line[], base?: string): number | null {
+  for (let i = 0; i < lines.length; i++) {
+    const head = lines[i]!.find((c) => /^(outstanding|thuong hien)/.test(plain(c.text)));
+    if (!head) continue;
+    const around = lines.slice(Math.max(0, i - 4), i + 3).map(lineText).join(" ");
+    if (!/points|diem/i.test(plain(around))) continue;
+    for (const n of lines.slice(i + 1, i + 7)) {
+      const amounts = n.filter((c) => amt(c.text, base));
+      if (amounts.length < 3) continue;
+      const best = amounts.sort((a, b) => Math.abs(mid(a) - mid(head)) - Math.abs(mid(b) - mid(head)))[0]!;
+      return Math.abs(mid(best) - mid(head)) <= 40 ? signed(amt(best.text, base)!) : null;
+    }
   }
   return null;
 }
