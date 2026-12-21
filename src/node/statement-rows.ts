@@ -239,6 +239,9 @@ function offset(c: Cell, h: Cell): number {
  * Rows and the closing figure of one statement. `period`: the statement period the ledger has for it
  * (rows dated far outside are header dates, not rows).
  */
+/** Currencies a card's foreign purchase is commonly in (a 3-letter code that is not a country). */
+const CURRENCIES = new Set("USD EUR GBP JPY SGD AUD CAD CHF CNY HKD KRW THB TWD MYR IDR PHP NZD INR SEK NOK DKK AED".split(" "));
+
 export function parseStatement(lines: Line[], period: { from: ISODate; close: ISODate }, layout: StatementLayout = {}, base?: string): ParsedStatement {
   /** Amounts in another currency than the ledger's are the original amounts of foreign purchases: not the billed amount. */
   const billed = (a: Amount | null): a is Amount => a !== null && (!a.currency || !base || a.currency === base.toUpperCase());
@@ -296,18 +299,26 @@ export function parseStatement(lines: Line[], period: { from: ISODate; close: IS
     const amounts: { cell: Cell; a: Amount }[] = [];
     const desc: string[] = [];
     let foreign = false; // a currency code of another currency: the amount on the line is the original amount of a foreign purchase
+    let afterCode = false; // the previous cell was another currency's code
+    let original = false;
     for (const c of l) {
       const stripped = c.text.replace(DATE_RE, "").trim();
       if (!stripped) continue; // a date cell
       const a = amountOf(c.text);
+      const wasAfterCode = afterCode;
+      afterCode = false;
       if (billed(a)) {
-        if (a.value) amounts.push({ cell: c, a }); // a 0 is an empty column (no discount), not the row's amount
+        // "EUR  99.00+" (Sacombank's memo line under a foreign purchase): an amount with cents right after another currency's code is the original
+        if (wasAfterCode && /[.,]\d{1,2}\s*[+-]?$/.test(c.text.trim())) original = true;
+        else if (a.value) amounts.push({ cell: c, a }); // a 0 is an empty column (no discount), not the row's amount
       } else if (!a && isCurrency(stripped)) {
-        if (!base || stripped.trim() !== base.toUpperCase()) foreign = true;
+        if (!base || stripped.trim() !== base.toUpperCase()) {
+          foreign = true;
+          afterCode = CURRENCIES.has(stripped.trim()); // a country code (VNM, HKG) is not a currency
+        }
       } else if (!a && !/^[.,]\d{1,2}$/.test(stripped)) desc.push(stripped);
     }
     // "USD 22.22" printed apart from the billed amount: a small amount with cents next to another currency's code is the original, not the billed VND
-    let original = false;
     if (foreign) {
       for (let k = amounts.length - 1; k >= 0; k--) {
         const t = amounts[k]!.cell.text.trim();

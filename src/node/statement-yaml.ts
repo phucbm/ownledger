@@ -62,9 +62,13 @@ export function statementFromLines(lines: Line[], pdfSha: string, o: ConvertOpti
     const REWARD = /cashback|cash back|hoan tien|duoc hoan lai/;
     const reward = parsed.rows.filter((r) => REWARD.test(plain(r.description))).reduce((s, r) => s + r.amount, 0);
     const due = g.instalments_due ?? 0;
+    // a monthly instalment line the bank prints but has already counted in its balance (HSBC after the first month)
+    const INSTALMENT = /instalment at|installment at|principal debit|gd goc tra gop|tra gop ky/;
+    const instal = parsed.rows.filter((r) => r.amount < 0 && INSTALMENT.test(plain(r.description))).reduce((s, r) => s + r.amount, 0);
     if (Math.abs(rowsTotal - expected) > 1) {
       const tries: [number, number, string][] = [
         [due, 0, `expected includes ${due} of instalments due in the period (not a row)`],
+        [0, instal, `rows_total leaves out ${-instal} of monthly instalment lines: the bank's balance already holds them`],
         [0, reward, `rows_total leaves out ${reward} of cashback/refunded-reward rows: the bank does not net them into the balance`],
         [due, reward, `expected includes ${due} of instalments due (not a row) and rows_total leaves out ${reward} of cashback/refunded-reward rows`],
       ];

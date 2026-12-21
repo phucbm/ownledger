@@ -68,7 +68,34 @@ const BARE_DUE = `
 05/06/2026
 `;
 
+// made up: a foreign purchase, then the bank's memo line with the original amount (Sacombank prints it on its own line)
+const MEMO = `
+18-08-2026    20-08-2026    1234    WEB SHOP   HK      3.094.241
+18-08-2026    0             1234    EUR        99.00+
+20-08-2026    20-08-2026    1234    Cross border fee   24.754
+21-08-2026    21-08-2026    1234    USD 12.50   ONLINE APP   330.000
+22-08-2026    22-08-2026    1234    CIRCLE K   HO CHI MINH   VNM   31.000,00
+`;
+
+// made up: a bank whose monthly instalment line is not part of its balance (HSBC), skipped by the card's layout
+const INSTAL = `
+07/08    07/08    COFFEE SHOP              500,000.00
+07/08    07/08    INSTALMENT AT WEB SHOP   594,450.00
+`;
+
 describe("month names and points", () => {
+  it("skips a memo line with the original foreign amount, keeps the billed rows", () => {
+    const p = parseStatement(linesFromText(MEMO), { from: "2026-08-08", close: "2026-09-07" }, {}, "VND");
+    expect(p.rows.map((r) => r.amount)).toEqual([-3094241, -24754, -330000, -31000]);
+  });
+
+  it("a card's skip words leave its instalment lines out of the rows", () => {
+    const all = parseStatement(linesFromText(INSTAL), { from: "2025-07-08", close: "2025-08-07" });
+    expect(all.rows).toHaveLength(2);
+    const skipped = parseStatement(linesFromText(INSTAL), { from: "2025-07-08", close: "2025-08-07" }, { skip_words: ["instalment at"] });
+    expect(skipped.rows.map((r) => r.amount)).toEqual([-500000]);
+  });
+
   it("a bare summary's amount due is its last column", () => {
     expect(statementFigures(linesFromText(BARE_DUE), { month: "2026-05" }).figures).toMatchObject({ previous: 2000000, closing: 5900000, minimum: 1700000 });
   });

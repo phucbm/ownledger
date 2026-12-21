@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.8.4 (2026-12-21)
+
+- **Foreign-amount memo lines** (Sacombank prints "EUR 99.00+" on its own dated line under a foreign purchase): an amount
+  with cents right after a currency code is the original amount, not a row. Only real currency codes count, so a
+  country code after a merchant ("HO CHI MINH VNM 31,000.00") keeps its row.
+- **Monthly instalment lines the balance already holds** (HSBC's "INSTALMENT AT …" after the first month): the
+  statement check leaves them out when that makes the rows add up, and says so in its notes.
+
 ## 2.8.3 (2026-12-21)
 
 - **Statement-day history:** when a bank moves a card's statement date, `details.statement_history:
