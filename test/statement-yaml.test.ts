@@ -90,6 +90,10 @@ describe("ownledger statements convert", () => {
     expect(r.out).toMatch(/up to date/);
     expect(readFileSync(join(dir, "2026-10.yaml"), "utf8")).toBe(text);
 
+    // the YAML twin is not a stray file
+    const { scanStatements } = await import("../src/node/statements.js");
+    expect(scanStatements(root, new Set(["acme-gold"])).warnings).toEqual([]);
+
     // the engine's file map and the list see it
     expect(Object.keys(readDataDir(root))).toContain("imports/statements/acme-gold/2026-10.yaml");
     expect(loadBankStatements(readDataDir(root), [])[0]).toMatchObject({ account: "acme-gold", month: "2026-10", path: "imports/statements/acme-gold/2026-10.yaml" });

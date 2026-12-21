@@ -16,6 +16,7 @@ export { STATEMENTS_DIR };
 export const SOURCES_FILE = `${STATEMENTS_DIR}/sources.yaml`;
 export const ENV_FILE = ".env.statements";
 const MONTH_FILE = /^\d{4}-(0[1-9]|1[0-2])\.pdf$/;
+const MONTH_YAML = /^\d{4}-(0[1-9]|1[0-2])\.yaml$/; // the PDF's converted twin (plan 008), checked by the cards module
 
 /* ------------------------------------------------------------------ qpdf (WebAssembly) */
 
@@ -201,6 +202,7 @@ export function scanStatements(root: string, accountIds: Set<string>): { files: 
     if (!accountIds.has(acc)) warnings.push(`${STATEMENTS_DIR}/${acc}/: no account "${acc}" in data/accounts.yaml`);
     for (const f of readdirSync(p).sort()) {
       if (f.startsWith(".")) continue;
+      if (MONTH_YAML.test(f)) continue;
       if (!MONTH_FILE.test(f)) warnings.push(`${STATEMENTS_DIR}/${acc}/${f}: name should be <YYYY-MM>.pdf (the month of the statement's close date)`);
       else files.push({ account: acc, month: f.slice(0, 7), path: `${STATEMENTS_DIR}/${acc}/${f}` });
     }
