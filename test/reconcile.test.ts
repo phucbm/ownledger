@@ -205,13 +205,22 @@ describe("reconcile", () => {
     const m = Object.fromEntries(r.months.map((x) => [x.month, x]));
     // Sep: the missing Grab ride
     expect(m["2026-09"]).toMatchObject({ bank: 1095000, ledger: 1010000, diff: -85000, timing: 0, missing: 1, bankFrom: "pdf" });
-    // Oct: + hotel typo 180,000 + ghost 45,000 + adjustment 85,000 + late dinner 60,000 (timing) − taxi 120,000 on cash
-    expect(m["2026-10"]!.diff).toBe(-85000 + 180000 + 45000 + 85000 + 60000 - 120000);
-    expect(m["2026-10"]!.timing).toBe(60000);
-    expect(m["2026-10"]!.change).toBe(180000 + 45000 + 85000 + 60000 - 120000);
-    // Nov: the late dinner is on both now
+    // Oct: + hotel typo 180,000 + ghost 45,000 + adjustment 85,000 − taxi 120,000 on cash; the late dinner on the
+    // statement date is after the last safe day, so it already counts on November's statement, like the bank's
+    expect(m["2026-10"]!.diff).toBe(-85000 + 180000 + 45000 + 85000 - 120000);
+    expect(m["2026-10"]!.timing).toBe(0);
+    expect(m["2026-10"]!.change).toBe(180000 + 45000 + 85000 - 120000);
+    // Nov: the late dinner is on both
     expect(m["2026-11"]!.timing).toBe(0);
     expect(m["2026-11"]!.diff).toBe(-85000 + 180000 + 45000 + 85000 - 120000);
+  });
+
+  it("with no post margin, a purchase on the statement date the bank posts later is timing", async () => {
+    const l = checkFiles({ ...files, "data/accounts.yaml": files["data/accounts.yaml"]!.replace("due_day: 5}", "due_day: 5, post_margin_days: 0}") }).ledger;
+    const m = Object.fromEntries(reconcile(l, "card-x", await filed(), "2026-11-23").months.map((x) => [x.month, x]));
+    expect(m["2026-10"]!.diff).toBe(-85000 + 180000 + 45000 + 85000 + 60000 - 120000);
+    expect(m["2026-10"]!.timing).toBe(60000);
+    expect(m["2026-11"]!.timing).toBe(0);
   });
 
   it("joins a purchase with its DCC fee and VAT booked as one ledger row", () => {

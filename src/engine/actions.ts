@@ -84,6 +84,8 @@ export interface SimpleTx {
   event?: string | null;
   tags?: string[];
   plan?: string | null;
+  /** The bank's posting date on a card (yyyy-mm-dd): which statement it landed on. Empty string on an edit clears it. */
+  posted?: string | null;
   /** Full form: balanced lines. */
   lines?: Line[];
   /** Simple forms (when lines is not given): */
@@ -133,10 +135,17 @@ function buildAdd(t: SimpleTx, meta?: WriteMeta): Built {
     ...(t.event ? { event: t.event } : {}),
     ...(t.tags?.length ? { tags: t.tags } : {}),
     ...(t.plan ? { plan: t.plan } : {}),
+    ...(t.posted ? { posted: t.posted } : {}),
     lines: linesOf(t),
   };
+  if (tx.posted !== undefined) checkPosted(tx);
   const done = trailed(tx, "add", meta);
   return { change: { addTransactions: [done] }, message: withMeta(`Add: ${t.date} ${t.note ?? ""}`.trim(), meta), tx: done };
+}
+
+function checkPosted(t: Transaction): void {
+  if (typeof t.posted !== "string" || !isDate(t.posted)) throw new ActionError("posted must be yyyy-mm-dd (the bank's posting date)");
+  if (t.posted < t.date) throw new ActionError("posted can't be before the transaction's date");
 }
 
 function findTx(files: FileMap, id: string): Transaction {
@@ -167,7 +176,12 @@ function buildEdit(files: FileMap, id: string, patch: Partial<SimpleTx>, meta?: 
   if (patch.lines || patch.amount || patch.kind || patch.account || patch.category || patch.to_account) {
     next.lines = linesOf({ ...simpleOf(old, files), ...patch } as SimpleTx);
   }
+  if (patch.posted !== undefined) {
+    if (patch.posted) next.posted = patch.posted;
+    else delete next.posted;
+  }
   if (!isDate(next.date)) throw new ActionError("date must be yyyy-mm-dd");
+  if (next.posted !== undefined) checkPosted(next);
   const done = trailed(next, "edit", meta);
   return { change: { replaceTransactions: [done] }, message: withMeta(`Edit: ${next.date} ${next.note ?? ""}`.trim(), meta), tx: done, old };
 }

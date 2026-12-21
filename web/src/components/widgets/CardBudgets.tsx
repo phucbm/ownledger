@@ -48,6 +48,15 @@ export default function CardBudgets({ widget, menu }: WidgetProps) {
                   {days < 0 ? t("budgets.nextPeriod") : t("budgets.safe", { date: formatDate(safe.safeUntil, lang, { day: "2-digit", month: "2-digit" }), n: days })}
                 </span>
               </div>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {(() => {
+                  // past the safe day, new purchases count on the next statement: show that one's dates
+                  const close = days < 0 ? safe.nextClose : safe.closesOn;
+                  const due = days < 0 ? safe.nextDue : safe.due;
+                  const dm = (d: string) => formatDate(d, lang, { day: "2-digit", month: "2-digit" });
+                  return due ? t("budgets.statement", { close: dm(close), due: dm(due) }) : t("budgets.statementNoDue", { close: dm(close) });
+                })()}
+              </p>
               {!cb && <p className="text-xs text-muted-foreground">{t("budgets.noTerms")}</p>}
               {cb && cb.minSpend !== null && !cb.minMet && <p className="text-xs text-warning">{t("cards.minNeed", { amount: formatShort(cb.needForMin, lang), min: formatShort(cb.minSpend, lang) })}</p>}
               {capped.map((g) => (

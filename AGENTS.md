@@ -42,6 +42,7 @@ amounts, and never write without the owner's go. `npx ownledger check` must pass
 - System categories: `_opening` (opening balances) and `_adjust` (rounding or corrections). They never count as income or spending.
 - `void: true` hides a transaction but keeps it in history. Don't delete lines from ledger files.
 - `plan: "<plan id>"` marks a payment of an instalment, loan or premium.
+- `posted: "yyyy-mm-dd"` on a card transaction: the bank's posting date, which decides its statement (see Cards).
 - `src: {import, key}` ties an imported transaction to its source row. Never change it.
 - `trail: [{op, at, via, client?, reason?}]` records each add/edit/void made through a connector (who, when, why). Append only; never edit or remove entries.
 
@@ -56,7 +57,7 @@ A type not on this list is still fine: it loads as a plain account with a warnin
 
 A credit card is an account (`type: credit_card`): purchases on it, payments to it. Its terms are in `details`, all optional:
 `statement_day`, `due_day`, `limit`, `bank`, `number_last4`, `annual_fee`, `fee_month` (1-12, also the start of the card year),
-`fee_waiver: {spend, within: year}`, `free_days_max`, and
+`fee_waiver: {spend, within: year}`, `free_days_max`, `post_margin_days` (0-10, default 3; also in `cashback`), and
 `cashback: {base, rules: [{categories: [paths], rate}], cap: {amount, per}, min_spend: {amount, per}, spend_max: {amount, per}, paid_on: next_statement | days_after:<n>}`
 (`per` is `statement` or `month`; rates are %; a rule's `rate: null` means not known yet).
 `from_name: [keys]` lists the keys read from codes in an import's wallet names (🗓️ statement day, 💸 due day, category emoji,
@@ -68,6 +69,10 @@ cancelled), `issued`, `activated`, `cancelled`, `physical`, `apple_pay`, `annual
 outside cashback), `cancel_plan: {by: yyyy-mm, note}`, `keep_for_limit`, `fees_url`, `note`. A debit card with cashback carries
 `statement_day` (cycle start) and `cashback` here. A cashback paid to another account carries `card: <account id>` on the transaction.
 A 0% instalment is a plan `{kind: instalment, account: <card>, principal, count, every: month, start: <first statement>, source: <purchase id>}`.
+**Which statement a purchase lands on:** the last safe day is the statement date − `post_margin_days`. A card purchase or
+refund dated after it counts on the **next** statement (its total, cashback and due date) until the bank confirms it. When
+the bank shows the date it posted a line, set `posted: yyyy-mm-dd` on the transaction (`edit_transaction`): it then counts on
+the statement that date falls in. Keep `date` as the day it was bought; never move it to make a statement match.
 
 ## Dashboard
 

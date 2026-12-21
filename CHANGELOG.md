@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Late card purchases count on the next statement:** a purchase or refund made after a card's last safe day
+  (statement date − `post_margin_days`, default 3) now counts on the next statement: its total and amount to pay, its
+  cashback and budget, the statement detail and `statements reconcile`. A new `posted` field on a transaction (the bank's
+  posting date; `add_transaction`, `edit_transaction`, `batch`) says where the bank actually put it and wins. `check`
+  refuses a `posted` before the date. Each statement has `carried` (what moved to the next one).
+- **Due date and safe posting day per card:** `cards` (and `cards_now` after a save) gives the open statement's date,
+  its official due date, the safe posting day and the next statement's date and due date; the dashboard's card page,
+  the card budgets widget and the statement sheet show them, and mark the purchases counted on another statement.
+- `post_margin_days` can sit on a card's `details` too (cards without cashback terms); 0 turns the rule off.
+
 ## 2.6.0 (2026-12-14)
 
 - **Card state after every save:** when a write touches a credit card (add, edit, void, batch; an edit that moves a

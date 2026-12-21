@@ -48,6 +48,41 @@ export function interestFreeUntil(t: CardTerms, date: ISODate): ISODate | null {
   return dueAfter(closeOnOrAfter(date, t.statementDay), t.dueDay);
 }
 
+/* ------------------------------------------------------------------ which statement a purchase lands on */
+
+/** Days before the statement date that are too late to be sure a purchase posts on it. */
+export const postMarginOf = (t: CardTerms) => t.postMargin;
+
+/** The last day a purchase is sure to land on the statement that closes on c. */
+export const safeUntilOf = (c: ISODate, t: CardTerms) => addDays(c, -postMarginOf(t));
+
+const ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The bank's own posting date of a transaction, when the owner gave it (`posted: yyyy-mm-dd`). */
+export const postedOf = (x: Transaction): ISODate | null => (typeof x.posted === "string" && ISO_RE.test(x.posted) ? x.posted : null);
+
+/**
+ * The day a card line counts on, for which statement it lands on: the bank's `posted` date when the owner gave it;
+ * else a purchase or refund made after the last safe day (statement date − post margin) counts from the day after the
+ * statement date, on the next statement, until the bank confirms it. Payments, fees and the rest keep their date.
+ */
+export function postDate(x: Transaction, kind: LineKind | undefined, t: CardTerms): ISODate {
+  const posted = postedOf(x);
+  if (posted) return posted;
+  if (!t.statementDay || (kind !== "purchase" && kind !== "refund")) return x.date;
+  const c = closeOnOrAfter(x.date, t.statementDay);
+  return x.date > safeUntilOf(c, t) ? addDays(c, 1) : x.date;
+}
+
+/** postDate for one card account: tx → the day its card line counts on. */
+export function postDateFor(l: Ledger, account: string): (x: Transaction) => ISODate {
+  const a = l.accounts.find((y) => y.id === account);
+  if (!a || a.type !== "credit_card") return (x) => x.date;
+  const t = termsOf(a, recordFor(l, account));
+  const { map: cats } = flattenCategories(l.categories);
+  return (x) => postDate(x, lineKind(x, account, cats)?.kind, t);
+}
+
 /* ------------------------------------------------------------------ what a card line is */
 
 export type LineKind = "purchase" | "fee" | "charge" | "payment" | "refund" | "cashback" | "adjust";
@@ -91,7 +126,9 @@ export interface Statement {
   charges: number; // moves out of the card (cash advance, transfers)
   payments: number; // payments made during this period (they pay the statement before)
   adjust: number;
-  closing: number; // owed at close
+  /** purchases less refunds made in this period that count on a later statement: after its last safe day, or by the bank's posted date */
+  carried: number;
+  closing: number; // owed at close (by the day each line counts on, see postDate)
   /** Part of the closing balance that is 0% instalments not billed yet. */
   deferred: number;
   /** What this statement asks you to pay: the bank's amount when entered, else closing − deferred. */
@@ -148,25 +185,46 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
   const bankAmounts = new Map(cardsData(l).statements.filter((s) => s.account === account).map((s) => [s.statement_date, s.amount]));
   const ins = instalmentsOf(l, account);
 
-  // owed at the end of each day, from one pass
-  const owedAt = (d: ISODate) => -(holdingsAt(l, d).get(account)?.amount ?? 0);
+  // the day each line counts on: a late purchase moves to the next statement (postDate)
+  const kindOf = new Map<Transaction, ReturnType<typeof lineKind>>();
+  const postOf = new Map<Transaction, ISODate>();
+  const moved: { x: Transaction; post: ISODate; amount: number }[] = [];
+  for (const x of txs) {
+    const k = lineKind(x, account, cats);
+    kindOf.set(x, k);
+    const post = postDate(x, k?.kind, t);
+    postOf.set(x, post);
+    if (post !== x.date) moved.push({ x, post, amount: x.lines.reduce((s, ln) => s + (ln.account === account ? ln.amount : 0), 0) });
+  }
+  // owed at the end of each day, from the balance by date, with the moved lines counted on their own day
+  const owedAt = (d: ISODate) => {
+    let owed = -(holdingsAt(l, d).get(account)?.amount ?? 0);
+    for (const m of moved) {
+      if (m.x.date <= d && m.post > d) owed += m.amount; // not posted yet: its card amount is negative for a purchase
+      else if (m.x.date > d && m.post <= d) owed -= m.amount; // posted before its date (a `posted` given earlier)
+    }
+    return owed;
+  };
   const closes: ISODate[] = [];
-  for (let c = closeOnOrAfter(txs[0]!.date, sd); c <= asOf; c = nextClose(c, sd)) closes.push(c);
+  const first = txs.reduce((m, x) => (postOf.get(x)! < m ? postOf.get(x)! : m), txs[0]!.date);
+  for (let c = closeOnOrAfter(first, sd); c <= asOf; c = nextClose(c, sd)) closes.push(c);
 
   const out: Statement[] = [];
   const periods: { from: ISODate; close: ISODate; open: boolean }[] = closes.map((c) => ({ from: addDays(prevClose(c, sd), 1), close: c, open: false }));
   const lastClose = closes[closes.length - 1];
-  if (!lastClose || lastClose < asOf) periods.push({ from: lastClose ? addDays(lastClose, 1) : addDays(prevClose(closeOnOrAfter(txs[0]!.date, sd), sd), 1), close: asOf, open: true });
+  if (!lastClose || lastClose < asOf) periods.push({ from: lastClose ? addDays(lastClose, 1) : addDays(prevClose(closeOnOrAfter(first, sd), sd), 1), close: asOf, open: true });
 
   for (const p of periods) {
     const s: Statement = {
-      from: p.from, close: p.close, open: p.open, opening: owedAt(addDays(p.from, -1)), purchases: 0, refunds: 0, cashback: 0, fees: 0, charges: 0, payments: 0, adjust: 0,
+      from: p.from, close: p.close, open: p.open, opening: owedAt(addDays(p.from, -1)), purchases: 0, refunds: 0, cashback: 0, fees: 0, charges: 0, payments: 0, adjust: 0, carried: 0,
       closing: 0, deferred: 0, amountDue: 0, bank: null, bankDiff: null, due: null, paidByDue: 0, paid: 0, toPay: 0, status: "open",
     };
     for (const x of txs) {
-      if (x.date < p.from || x.date > p.close) continue;
-      const k = lineKind(x, account, cats);
+      const k = kindOf.get(x);
       if (!k) continue;
+      const post = postOf.get(x)!;
+      if (x.date >= p.from && x.date <= p.close && post > p.close) s.carried += k.kind === "purchase" ? k.amount : k.kind === "refund" ? -k.amount : 0;
+      if (post < p.from || post > p.close) continue;
       if (k.kind === "purchase") s.purchases += k.amount;
       else if (k.kind === "fee") s.fees += k.amount;
       else if (k.kind === "charge") s.charges += k.amount;
@@ -306,15 +364,18 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
   const txs = l.transactions.filter((x) => !x.void && x.date <= addMonths(asOf, 2) && (x.lines.some((ln) => ln.account === account) || x.card === account));
   if (!txs.length) return [];
   const hasMerchantRules = cb.rules.some((r) => r.merchants.length);
+  const credit = a.type === "credit_card" && t.statementDay !== null;
   const out: CashbackPeriod[] = [];
   for (const p of cyclesFor(l, account, sd, asOf, txs[0]!.date)) {
     // one group per rule (by its index), "base" for everything else
     const groups = new Map<string, { rule: CashbackRule | null; spend: number; categories: Set<string> }>();
     let spend = 0;
     for (const x of txs) {
-      if (x.date < p.from || x.date > p.close || x.date > asOf) continue;
+      if (x.date > asOf) continue;
       const k = lineKind(x, account, cats);
       if (!k || (k.kind !== "purchase" && k.kind !== "refund")) continue;
+      const post = credit ? postDate(x, k.kind, t) : x.date; // the bank counts spend on the statement it posts on
+      if (post < p.from || post > p.close) continue;
       const text = hasMerchantRules ? merchantText(x) : undefined;
       for (const ln of x.lines) {
         if (!ln.category || isSystemCategory(ln.category) || cats.get(ln.category)?.kind === "income") continue;
@@ -388,7 +449,7 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
     };
     if (p.open) {
       const closesOn = openClose(asOf, sd);
-      const safeUntil = addDays(closesOn, -cb.postMargin);
+      const safeUntil = safeUntilOf(closesOn, t);
       const ruleCaps = list.some((g) => g.room !== null);
       const best = Math.max(0, ...list.map((g) => g.rate ?? 0));
       let roomSpend: number | null = null;
@@ -534,7 +595,7 @@ export function bestCard(l: Ledger, q: { category: string; amount?: number; date
       rate === null ? "cashback rate not set" : `${rate}%${rule && (rule.label || rule.merchants.length) ? ` on ${ruleLabel(rule)}` : ""}${capLeft !== null ? ` (cap left ${capLeft})` : ""}`,
       ...(rule?.inStore ? ["in store only, not online"] : []),
       ...(minShort > 0 ? [`spend ${minShort} more for the minimum`] : []),
-      ...(nextPeriod ? [`after ${safeUntil}: may post on the next statement`] : safeUntil ? [`last safe day ${safeUntil}`] : []),
+      ...(nextPeriod ? [`after ${safeUntil}: counts on the next statement`] : safeUntil ? [`last safe day ${safeUntil}`] : []),
       ...(payBy ? [`pay by ${payBy} (${freeDays} days)`] : []),
     ];
     out.push({

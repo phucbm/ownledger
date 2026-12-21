@@ -30,6 +30,7 @@ function Bar({ value, max, label }: { value: number; max: number; label: string 
 function Period({ d, asOf }: { d: Detail; asOf: string }) {
   const { t, lang } = useI18n();
   const cur = d.summary?.current;
+  const safe = d.summary?.safe;
   const sd = d.terms.statementDay;
   const id = d.account.id;
   return (
@@ -42,6 +43,22 @@ function Period({ d, asOf }: { d: Detail; asOf: string }) {
           {sd && (
             <KV label={t("cards.closesOn")}>
               {formatDate(nextStatementDate(asOf, sd), lang)} · <span className="text-muted-foreground">{t("cards.daysLeft", { n: daysToClose(asOf, sd) })}</span>
+            </KV>
+          )}
+          {safe?.due && <KV label={t("cards.dueOn")}>{formatDate(safe.due, lang)}</KV>}
+          {safe && (
+            <KV label={t("cards.safeDay")}>
+              {safe.daysLeft >= 0 ? (
+                <span className={cn(safe.daysLeft <= 3 && "font-medium text-warning")}>{t("cards.safeDayLeft", { date: formatDate(safe.safeUntil, lang), n: safe.daysLeft })}</span>
+              ) : (
+                <span className="text-muted-foreground">{formatDate(safe.safeUntil, lang)} · {t("cards.safeDayPassed", { date: formatDate(safe.nextClose, lang) })}</span>
+              )}
+            </KV>
+          )}
+          {cur.carried > 0 && safe && (
+            <KV label={t("cards.carried")}>
+              <Money amount={cur.carried} />
+              {safe.nextDue && <span className="text-muted-foreground"> · {t("cards.nextDue").toLowerCase()} {formatDate(safe.nextDue, lang)}</span>}
             </KV>
           )}
           {d.payByToday && (

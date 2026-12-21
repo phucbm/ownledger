@@ -123,6 +123,45 @@ describe("statements", () => {
   });
 });
 
+describe("late purchases count on the next statement", () => {
+  // cb closes on the 7th, post margin 3: the last safe day is the 4th; the 5th to the 7th count on the next statement
+  it("a purchase after the last safe day lands on the next statement, and its cashback too", () => {
+    const L = ledger([buy("2025-11-20", "cb", 1000000, "food/groceries"), buy("2025-12-04", "cb", 200000), buy("2025-12-06", "cb", 141100)]);
+    const st = statements(L, "cb", "2026-01-10");
+    const dec = st.find((s) => s.close === "2025-12-07")!;
+    expect(dec).toMatchObject({ purchases: 1200000, carried: 141100, closing: 1200000, amountDue: 1200000, due: "2026-01-03" });
+    const jan = st.find((s) => s.close === "2026-01-07")!;
+    expect(jan).toMatchObject({ opening: 1200000, purchases: 141100, carried: 0, closing: 1341100 });
+    const cbDec = cashback(L, "cb", "2026-01-10").find((p) => p.close === "2025-12-07")!;
+    expect(cbDec.spend).toBe(1200000);
+    expect(cashback(L, "cb", "2026-01-10").find((p) => p.close === "2026-01-07")!.spend).toBe(141100);
+  });
+
+  it("the bank's posted date wins", () => {
+    const L = ledger([buy("2025-12-06", "cb", 141100, "shopping", { posted: "2025-12-06" }), buy("2025-12-02", "cb", 50000, "shopping", { posted: "2025-12-09" })]);
+    const dec = statements(L, "cb", "2026-01-10").find((s) => s.close === "2025-12-07")!;
+    expect(dec).toMatchObject({ purchases: 141100, carried: 50000, closing: 141100 });
+    const jan = statements(L, "cb", "2026-01-10").find((s) => s.close === "2026-01-07")!;
+    expect(jan).toMatchObject({ purchases: 50000, closing: 191100 });
+  });
+
+  it("the open period: a late purchase waits for the next statement; owed stays the real balance", () => {
+    const L = ledger([buy("2025-12-20", "cb", 300000), buy("2026-01-06", "cb", 80000)]);
+    const open = statements(L, "cb", "2026-01-06").find((s) => s.open)!;
+    expect(open).toMatchObject({ purchases: 300000, carried: 80000, closing: 300000 });
+    const c = cardList(L, "2026-01-06").find((x) => x.account === "cb")!;
+    expect(c.owed).toBe(380000);
+    expect(c.safe).toEqual({ closesOn: "2026-01-07", due: "2026-02-03", safeUntil: "2026-01-04", daysLeft: -2, margin: 3, nextClose: "2026-02-07", nextDue: "2026-03-03" });
+  });
+
+  it("post_margin_days on the card, 0 turns the rule off; check refuses a bad posted date", () => {
+    const L = ledger([buy("2026-01-31", "end", 100000)], { "data/accounts.yaml": files["data/accounts.yaml"]!.replace("limit: 10000000}", "limit: 10000000, post_margin_days: 0}") });
+    expect(statements(L, "end", "2026-02-05")[0]).toMatchObject({ close: "2026-01-31", purchases: 100000, carried: 0 });
+    const bad = checkFiles({ ...files, "data/ledger/2026/01.jsonl": JSON.stringify(buy("2026-01-10", "cb", 1000, "shopping", { posted: "2026-01-09" })) + "\n" });
+    expect([...bad.errors].some((i) => i.level === "error" && /posted is before/.test(i.message))).toBe(true);
+  });
+});
+
 describe("cashback", () => {
   it("category rates, base rate, received in the next statement period", () => {
     const L = ledger([
