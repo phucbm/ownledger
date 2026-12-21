@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { FileMap } from "../engine/load.js";
 import { STATEMENT_YAML_RE } from "../modules/cards/bank-statements.js";
-import { STATEMENTS_DIR } from "../modules/cards/files.js";
+import { STATEMENT_PDF_RE, STATEMENTS_DIR } from "../modules/cards/files.js";
 
 /** Reads a data repo's data/ folder into a FileMap (paths relative to the repo root, "/" separators). */
 export function readDataDir(root: string): FileMap {
@@ -31,6 +31,7 @@ export function readDataDir(root: string): FileMap {
       for (const f of readdirSync(dir)) {
         const rel = `${STATEMENTS_DIR}/${acc}/${f}`;
         if (STATEMENT_YAML_RE.test(rel)) out[rel] = readFileSync(join(dir, f), "utf8");
+        else if (STATEMENT_PDF_RE.test(rel)) out[rel] = ""; // by path only, like the Worker's file list
       }
     }
   } catch {

@@ -345,6 +345,7 @@ export interface CardStatement {
   amountDue: number;
   bank: number | null;
   bankDiff: number | null;
+  bankSource: "typed" | "file" | null;
   due: string | null;
   paidByDue: number;
   paid: number;

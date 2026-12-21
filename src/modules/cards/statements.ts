@@ -5,6 +5,7 @@ import type { Account, Category, ISODate, Ledger, Plan, Transaction } from "../.
 import { dueDates } from "../loans/engine.js";
 import { isOpen } from "../util.js";
 import { fold } from "../../engine/reports.js";
+import { bankAmountOf, bankStatementFor } from "./bank-statements.js";
 import { cardsData, recordFor, termsOf, type CardRecord, type CardTerms, type CashbackRule, type CashbackTerms } from "./terms.js";
 
 /* ------------------------------------------------------------------ dates */
@@ -133,7 +134,9 @@ export interface Statement {
   deferred: number;
   /** What this statement asks you to pay: the bank's amount when entered, else closing − deferred. */
   amountDue: number;
-  bank: number | null; // the bank's amount, when entered
+  bank: number | null; // the bank's amount: typed by the owner, else from the converted statement file
+  /** Where `bank` comes from: the owner's typed amount (data/cards/statements.yaml), the converted statement (imports/statements), or none. */
+  bankSource: "typed" | "file" | null;
   bankDiff: number | null; // computed − bank
   due: ISODate | null;
   paidByDue: number;
@@ -189,6 +192,7 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
   const txs = l.transactions.filter((x) => !x.void && x.date <= asOf && x.lines.some((ln) => ln.account === account));
   if (!txs.length) return [];
   const bankAmounts = new Map(cardsData(l).statements.filter((s) => s.account === account).map((s) => [s.statement_date, s.amount]));
+  const bankFiles = cardsData(l).bankStatements ?? [];
   const ins = instalmentsOf(l, account);
 
   // the day each line counts on: a late purchase moves to the next statement (postDate)
@@ -223,7 +227,7 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
   for (const p of periods) {
     const s: Statement = {
       from: p.from, close: p.close, open: p.open, opening: owedAt(addDays(p.from, -1)), purchases: 0, refunds: 0, cashback: 0, fees: 0, charges: 0, payments: 0, adjust: 0, carried: 0,
-      closing: 0, deferred: 0, amountDue: 0, bank: null, bankDiff: null, due: null, paidByDue: 0, paid: 0, toPay: 0, status: "open",
+      closing: 0, deferred: 0, amountDue: 0, bank: null, bankSource: null, bankDiff: null, due: null, paidByDue: 0, paid: 0, toPay: 0, status: "open",
     };
     for (const x of txs) {
       const k = kindOf.get(x);
@@ -243,8 +247,12 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
     s.deferred = deferredAt(ins, p.close, t.dueDay ? dueAfter(p.close, t.dueDay) : p.close);
     if (!p.open) {
       const computed = Math.max(0, s.closing - s.deferred);
-      const bank = bankAmounts.get(p.close);
+      const typed = bankAmounts.get(p.close);
+      const file = typed === undefined ? bankStatementFor(bankFiles, account, p.close) : null;
+      const fileAmount = file ? bankAmountOf(file) : null;
+      const bank = typed ?? fileAmount ?? undefined; // a typed amount wins over the converted statement
       s.bank = bank ?? null;
+      s.bankSource = typed !== undefined ? "typed" : fileAmount !== null ? "file" : null;
       s.bankDiff = bank === undefined ? null : computed - bank;
       s.amountDue = bank ?? computed;
       s.due = t.dueDay ? dueAfter(p.close, t.dueDay) : null;

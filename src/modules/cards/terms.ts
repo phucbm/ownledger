@@ -1,3 +1,4 @@
+import type { BankStatementFile } from "./bank-statements.js";
 import type { Account, Ledger } from "../../engine/types.js";
 import { day, int, num, str } from "../util.js";
 
@@ -165,11 +166,13 @@ export interface BankStatement {
 export interface CardsData {
   records: CardRecord[];
   statements: BankStatement[];
+  /** The bank's statements converted from their PDFs (imports/statements/<account>/<YYYY-MM>.yaml). */
+  bankStatements?: BankStatementFile[];
 }
 
 /** The cards module's data, loaded with the ledger (see ModuleDef.load). */
 export function cardsData(l: Ledger): CardsData {
-  return (l.ext?.cards as CardsData | undefined) ?? { records: [], statements: [] };
+  return (l.ext?.cards as CardsData | undefined) ?? { records: [], statements: [], bankStatements: [] };
 }
 
 /** data/cards/statements.yaml with these bank amounts set (one per account + statement date), sorted. */

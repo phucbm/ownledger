@@ -29,6 +29,8 @@ export interface StatementFile {
 export interface BankStatementFile extends StatementFile {
   path: string;
   month: string;
+  /** Whether the PDF it was made from is filed beside it. */
+  pdf: boolean;
 }
 
 /** Every converted statement in the files (broken ones become warnings, never a crash). */
@@ -40,10 +42,26 @@ export function loadBankStatements(files: Record<string, string>, issues: Issue[
     try {
       const v = parseYaml(files[path]!) as Partial<StatementFile> | null;
       if (!v || typeof v !== "object" || typeof v.figures !== "object" || !Array.isArray(v.rows) || typeof v.check !== "object") throw new Error("not a statement file");
-      out.push({ ...(v as StatementFile), account: m[1]!, path, month: m[2]! });
+      out.push({ ...(v as StatementFile), account: m[1]!, path, month: m[2]!, pdf: files[path.replace(/\.yaml$/, ".pdf")] !== undefined });
     } catch (e) {
       issues.push({ level: "warning", file: path, message: `can't read this converted statement (${(e as Error).message.split("\n")[0]}); rebuild it with ownledger statements convert` });
     }
   }
   return out;
 }
+
+/**
+ * The converted statement for the statement of `account` closing on `close`: the file whose printed statement date is
+ * within 3 days of it (nearest first), else the one named for that month (the file name is the month of the close date).
+ */
+export function bankStatementFor(all: BankStatementFile[], account: string, close: ISODate): BankStatementFile | null {
+  const mine = all.filter((f) => f.account === account);
+  const day = (d: string) => Date.parse(d + "T00:00:00Z") / 86400000;
+  const near = mine
+    .filter((f) => f.period?.close && Math.abs(day(f.period.close) - day(close)) <= 3)
+    .sort((a, b) => Math.abs(day(a.period!.close!) - day(close)) - Math.abs(day(b.period!.close!) - day(close)))[0];
+  return near ?? mine.find((f) => f.month === close.slice(0, 7)) ?? null;
+}
+
+/** What the bank asks you to pay on a converted statement: its closing figure, nothing when the card is in credit. */
+export const bankAmountOf = (f: BankStatementFile): number | null => (typeof f.figures?.closing === "number" ? Math.max(0, f.figures.closing) : null);

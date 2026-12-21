@@ -7,6 +7,7 @@ import { isOpen } from "../util.js";
 import { cashback, cardValues, dueAfter, feeWaiver, isAnnualFee, nextClose, openClose, points, postedOf, postMarginOf, safeUntilOf, statements, type CashbackPeriod, type PointsStatus, type Statement } from "./statements.js";
 import { CARDS_FILE, STATEMENTS_FILE, cardsData, recordFor, termsOf, validMargin, type BankStatement, type CardRecord, type CardsData } from "./terms.js";
 import { CARD_TYPES } from "./types.js";
+import { loadBankStatements } from "./bank-statements.js";
 
 const KINDS = new Set(["credit", "debit", "atm"]);
 const STATUSES = new Set(["active", "locked", "inactive", "cancelled"]);
@@ -29,7 +30,7 @@ function loadCards(files: Record<string, string>, issues: Issue[]): CardsData {
       return [];
     }
   };
-  return { records: read<CardRecord>(CARDS_FILE), statements: read<BankStatement>(STATEMENTS_FILE) };
+  return { records: read<CardRecord>(CARDS_FILE), statements: read<BankStatement>(STATEMENTS_FILE), bankStatements: loadBankStatements(files, issues) };
 }
 
 function checkCards(l: Ledger): Issue[] {
@@ -65,6 +66,10 @@ function checkCards(l: Ledger): Issue[] {
     if (!s || !isDate(s.statement_date)) err(STATEMENTS_FILE, w, "statement_date is not a date");
     if (!s || !Number.isInteger(s.amount)) err(STATEMENTS_FILE, w, "amount must be a whole amount");
   });
+  for (const f of cardsData(l).bankStatements ?? []) {
+    if (!accounts.has(f.account)) warn(f.path, f.account, `no account "${f.account}" in data/accounts.yaml`);
+    if (!f.pdf) warn(f.path, f.account, `the PDF it was made from (${f.path.replace(/\.yaml$/, ".pdf")}) is not filed`);
+  }
   // the new detail fields
   for (const a of l.accounts) {
     if (a.type !== "credit_card" && !records.some((r) => r.account === a.id && r.kind === "debit")) continue;
