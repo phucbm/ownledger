@@ -19,7 +19,7 @@ export interface StatementFile {
   card?: string;
   period?: { from?: ISODate; close?: ISODate };
   due?: ISODate;
-  figures: Partial<Record<"previous" | "debits" | "credits" | "fees" | "closing" | "minimum" | "limit" | "available" | "advance" | "instalments_due", number>>;
+  figures: Partial<Record<"previous" | "debits" | "credits" | "fees" | "closing" | "minimum" | "limit" | "available" | "advance" | "instalments_due" | "points", number>>;
   closing_label?: string;
   rows: { date: ISODate; posted?: ISODate; amount: number; description: string; original?: string }[];
   check: { rows_total: number; expected?: number; ok: boolean; notes: string[] };

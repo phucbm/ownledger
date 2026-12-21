@@ -491,6 +491,8 @@ export interface PointsStatus {
   name: string;
   /** points held now: earned at each closed statement, less cashed in and expired */
   balance: number;
+  /** the bank's own balance this counts from (its latest filed statement with a points figure), if any */
+  bank?: { close: ISODate; points: number; path: string };
   /** earned in the open period, added at its statement date */
   pending: number;
   redeemMin: number | null;
@@ -510,12 +512,20 @@ export function points(l: Ledger, account: string, asOf: ISODate): PointsStatus 
   const periods = cashback(l, account, asOf);
   const { map: cats } = flattenCategories(l.categories);
   const txs = l.transactions.filter((x) => !x.void && x.date <= asOf && (x.lines.some((ln) => ln.account === account) || x.card === account));
-  const lots = periods.filter((p) => !p.open && p.expected > 0).map((p) => ({ close: p.close, left: p.expected, expires: cb.expireMonths ? addMonths(p.close, cb.expireMonths) : null }));
+  // the bank's own points balance on its latest filed statement wins: count from there (owner, 2026-12-21)
+  const anchor = (cardsData(l).bankStatements ?? [])
+    .filter((f) => f.account === account && typeof f.figures?.points === "number" && f.period?.close && f.period.close <= asOf)
+    .sort((x, y) => (x.period!.close! < y.period!.close! ? 1 : -1))[0];
+  const from = anchor ? (anchor.period!.close! as ISODate) : null;
+  const lots = [
+    ...(anchor ? [{ close: from!, left: anchor.figures.points!, expires: null as ISODate | null }] : []),
+    ...periods.filter((p) => !p.open && p.expected > 0 && (!from || p.close > from)).map((p) => ({ close: p.close, left: p.expected, expires: cb.expireMonths ? addMonths(p.close, cb.expireMonths) : null })),
+  ];
   let expired = 0;
   const expireBefore = (d: ISODate) => {
     for (const x of lots) if (x.left > 0 && x.expires && x.expires < d) { expired += x.left; x.left = 0; }
   };
-  const cashed = periods.length ? cashbackIn(txs, account, cats, periods[0]!.from, asOf).sort((x, y) => (x.date < y.date ? -1 : 1)) : [];
+  const cashed = (periods.length ? cashbackIn(txs, account, cats, periods[0]!.from, asOf).sort((x, y) => (x.date < y.date ? -1 : 1)) : []).filter((r) => !from || r.date > from);
   for (const r of cashed) {
     expireBefore(r.date);
     let left = r.amount;
@@ -535,6 +545,7 @@ export function points(l: Ledger, account: string, asOf: ISODate): PointsStatus 
     account,
     name: a.name,
     balance,
+    ...(anchor ? { bank: { close: from!, points: anchor.figures.points!, path: anchor.path } } : {}),
     pending: open?.expected ?? 0,
     redeemMin: cb.redeemMin,
     canRedeem: balance > 0 && (cb.redeemMin === null || balance >= cb.redeemMin),

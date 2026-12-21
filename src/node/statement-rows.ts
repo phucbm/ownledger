@@ -103,7 +103,7 @@ export function plain(s: string): string {
 
 export const DEFAULT_CLOSING_LABELS = [
   "tong so tien phai thanh toan", "so tien phai thanh toan", "tong du no cuoi ky", "du no cuoi ky", "so du cuoi ky",
-  "payable amount", "total amount due", "total payment due", "new balance", "closing balance", "statement balance", "amount due",
+  "payable amount", "total amount due", "total payment due", "new balance", "closing balance", "statement balance", "amount due", "total balance",
 ];
 export const DEFAULT_CREDIT_WORDS = ["payment", "refund", "cashback", "cash back", "reversal", "hoan tien", "hoan tra", "thanh toan the", "thanh toan du no", "tra no"];
 export const DEFAULT_SKIP_WORDS = [
@@ -114,9 +114,29 @@ export const DEFAULT_SKIP_WORDS = [
 
 const DATE_RE = /(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\d/.-])|(?<![\d/.-])(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?![\d/.-])/g;
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** "29 NOV 2026", "03 DEC", "31 DEC 25" (UOB and other banks that write the month's name). */
+const MONTH_NAME_DATE_RE = /(?<![\d])(\d{1,2})[ -](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:[ -](\d{4}|\d{2}))?(?![\d])/gi;
+
+/** dd/mm with the year written (2 or 4 digits), else the year that puts it on or before `near` (within a month after). */
+function withYear(d: number, mo: number, yearText: string | undefined, near: ISODate): ISODate {
+  let y: number;
+  if (yearText) y = yearText.length === 2 ? 2000 + +yearText : +yearText;
+  else {
+    y = +near.slice(0, 4);
+    if (`${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}` > addDays(near, 31)) y--;
+  }
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
 /** The dates written in a cell, as ISO dates (dd/mm with no year: the year that puts it on or before `near`, within a year). */
 export function datesOf(text: string, near: ISODate): ISODate[] {
   const out: ISODate[] = [];
+  for (const m of text.matchAll(MONTH_NAME_DATE_RE)) {
+    const mo = MONTHS.indexOf(m[2]!.toLowerCase()) + 1;
+    out.push(withYear(+m[1]!, mo, m[3], near));
+  }
+  if (out.length) return out;
   for (const m of text.matchAll(DATE_RE)) {
     let y: number, mo: number, d: number;
     if (m[4]) (y = +m[4]), (mo = +m[5]!), (d = +m[6]!);
@@ -165,7 +185,7 @@ export function amountOf(text: string): Amount | null {
 }
 
 /** A cell that starts with a date. */
-const STARTS_WITH_DATE = /^(\d{1,2}[/.-]\d{1,2}([/.-](\d{4}|\d{2}))?|\d{4}[/.-]\d{1,2}[/.-]\d{1,2})(?![\d])/;
+const STARTS_WITH_DATE = /^(\d{1,2}[/.-]\d{1,2}([/.-](\d{4}|\d{2}))?|\d{4}[/.-]\d{1,2}[/.-]\d{1,2})(?![\d])|^\d{1,2}[ -](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i;
 
 /** A period line ("21/06/2025 - 20/07/2025", "01/06/2025 đến 30/06/2025"): a statement's header, never a row. */
 const DATE_RANGE_RE = /\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\s*(?:-|–|~|to|den)\s*\d{1,2}[/.]\d{1,2}[/.]\d{2,4}/;

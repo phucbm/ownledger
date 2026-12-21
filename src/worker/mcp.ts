@@ -73,7 +73,7 @@ function cardViews(l: Ledger, asOf: string, opts: { includeClosed?: boolean } = 
             next_statement: { date: c.safe.nextClose, due: c.safe.nextDue, ...(c.current?.carried ? { counted_so_far: c.current.carried } : {}) },
           }
         : {}),
-      ...(c.points ? { points: { balance: c.points.balance, pending: c.points.pending, redeem_min: c.points.redeemMin, can_redeem: c.points.canRedeem, expiring: c.points.lots.filter((x) => x.expires).slice(0, 3), expired: c.points.expired } } : {}),
+      ...(c.points ? { points: { balance: c.points.balance, pending: c.points.pending, redeem_min: c.points.redeemMin, can_redeem: c.points.canRedeem, expiring: c.points.lots.filter((x) => x.expires).slice(0, 3), expired: c.points.expired, ...(c.points.bank ? { bank: c.points.bank } : {}) } } : {}),
       ...(c.bank ? { bank: c.bank } : {}),
       ...(per.get(c.account)?.product ? { product: per.get(c.account)!.product } : {}),
       ...(per.get(c.account) ? { period: (({ from, to, spent, refunds, byCategory, cashback }) => ({ from, to, spent, refunds, by_category: byCategory, cashback_booked: cashback }))(per.get(c.account)!.period) } : {}),

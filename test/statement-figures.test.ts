@@ -39,6 +39,31 @@ Made-up card
 21/10/2026  21/10/2026  Payment received  1,000,000.00  VND  CR 1,000,000.00
 `;
 
+// month names, as UOB writes them; and a points balance (made up)
+const NAMED = `
+STATEMENT DATE                  29 NOV 2026
+CREDIT LINE                     50,000,000
+PAYMENT DUE DATE                16 DEC 2026
+Current Points / So diem hien tai   12,345    Payable amount   300,000
+POST DATE   TRANSACTION DATE   DESCRIPTION                 AMOUNT (VND)
+            PREVIOUS BALANCE                               100,000
+03 NOV      02 NOV     COFFEE SHOP                         300,000
+05 NOV      05 NOV     PAYMENT THANK YOU                   100,000 CR
+            TOTAL BALANCE                                  300,000
+`;
+
+describe("month names and points", () => {
+  it("reads dates written with the month's name, and the points balance", () => {
+    const lines = linesFromText(NAMED);
+    const f = statementFigures(lines, { month: "2026-11" });
+    expect(f.period?.close).toBe("2026-11-29");
+    expect(f.due).toBe("2026-12-16");
+    expect(f.figures.points).toBe(12345);
+    const p = parseStatement(lines, { from: "2026-10-30", close: "2026-11-29" });
+    expect(p.rows.map((r) => [r.date, r.amount])).toEqual([["2026-11-03", -300000], ["2026-11-05", 100000]]); // the first date printed (UOB: the posting date)
+  });
+});
+
 describe("statement figures", () => {
   it("reads labelled figures, the dates and the card's last digits", () => {
     const lines = linesFromText(LABELLED);

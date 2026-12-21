@@ -8,9 +8,9 @@ import { amountOf, datesOf, DEFAULT_CLOSING_LABELS, plain, type Amount, type Cel
  * (`figure_labels:`), as data.
  */
 
-export type FigureKey = "previous" | "debits" | "credits" | "fees" | "closing" | "minimum" | "limit" | "available" | "advance" | "instalments_due";
+export type FigureKey = "previous" | "debits" | "credits" | "fees" | "closing" | "minimum" | "limit" | "available" | "advance" | "instalments_due" | "points";
 
-export const FIGURE_KEYS: FigureKey[] = ["previous", "debits", "credits", "fees", "closing", "minimum", "limit", "available", "advance", "instalments_due"];
+export const FIGURE_KEYS: FigureKey[] = ["previous", "debits", "credits", "fees", "closing", "minimum", "limit", "available", "advance", "instalments_due", "points"];
 
 export const DEFAULT_FIGURE_LABELS: Record<Exclude<FigureKey, "closing">, string[]> = {
   previous: ["du no ky truoc", "du no dau ky", "du no thang truoc", "so du ky truoc", "so du dau ky", "previous balance", "last month balance", "opening balance", "carry over from last month"],
@@ -22,6 +22,8 @@ export const DEFAULT_FIGURE_LABELS: Record<Exclude<FigureKey, "closing">, string
   instalments_due: ["den han/ open amount", "instalments due", "instalment payable"],
   advance: ["advance payment amount", "so tien thanh toan truoc"],
   available: ["han muc kha dung", "available credit limit", "available credit", "available limit"],
+  /** the card's points balance after this statement, as the bank counts it */
+  points: ["current points", "so diem hien tai"],
 };
 
 export const STATEMENT_DATE_LABELS = ["ngay sao ke", "ngay thong bao", "ngay lap bang sao ke", "ngay lap bang", "statement date", "billing date"];
@@ -37,7 +39,7 @@ export interface StatementFigures {
 
 const lineText = (l: Line) => l.map((c) => c.text).join(" ");
 const has = (c: Cell, label: string) => plain(c.text).includes(label);
-const DATE_CELL = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|^\d{4}[/.-]\d{1,2}[/.-]\d{1,2}/;
+const DATE_CELL = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|^\d{4}[/.-]\d{1,2}[/.-]\d{1,2}|^\d{1,2}[ -](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[ -]\d{2,4}/i;
 const RANGE = /(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}[/.-]\d{1,2}[/.-]\d{1,2})\s*(?:-|–|~|to|den|đến)\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}[/.-]\d{1,2}[/.-]\d{1,2})/i;
 
 /** An amount in a cell; "VND140,000,000" (no space after the currency) counts, and the currency of the base is fine. */

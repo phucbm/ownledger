@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.8.1 (2026-12-21)
+
+- **Points from the bank:** a converted statement keeps the bank's points balance (`figures.points`, e.g. Woori's
+  "Current Points"). A points card's balance now counts from the bank's figure on its latest filed statement, plus what
+  the ledger works out for the statements after it; `cards` shows it as `points.bank`. Cards with no bank figure are
+  worked out as before.
+- **Dates with month names** ("29 NOV 2026", "03 DEC", as UOB prints them) are read in statements: UOB statements now
+  convert with their dates, figures and rows. "Total balance" counts as a closing figure.
+- `ownledger check` no longer warns about every converted statement (a YAML twin is not a stray file).
+
 ## 2.8.0 (2026-12-21)
 
 - **Bank statements as YAML the connector can read:** every statement PDF filed under `imports/statements/<account>/`

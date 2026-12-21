@@ -1,7 +1,7 @@
 import { stringify } from "yaml";
 import { describe, expect, it } from "vitest";
 import { applyChange, checkFiles, type FileMap } from "../src/engine/index.js";
-import { statements } from "../src/modules/cards/statements.js";
+import { points, statements } from "../src/modules/cards/statements.js";
 
 // Made-up card: closes on the 20th. One purchase of 2,000,000 on 10 Jan 2026.
 const base: FileMap = {
@@ -64,5 +64,15 @@ describe("the bank's figures from converted statements", () => {
     expect(w.some((m) => /plain\/2026-01\.yaml: the PDF it was made from/.test(m))).toBe(true);
     expect(w.some((m) => /plain\/2026-02\.yaml: can't read this converted statement/.test(m))).toBe(true);
     expect(jan(r.ledger)).toMatchObject({ bank: 1, bankSource: "file" });
+  });
+
+  it("a points card counts from the bank's points balance on its latest statement", () => {
+    const pts = "- {id: bank, name: Bank, type: bank}\n- {id: plain, name: Plain Card, type: credit_card, details: {statement_day: 20, due_day: 5, cashback: {payout: points, base: 1}}}\n";
+    const computed = points(ledger({ "data/accounts.yaml": pts }).ledger, "plain", "2026-03-01")!;
+    expect(computed.balance).toBe(20000); // 1% of 2,000,000, worked out from the terms
+    expect(computed.bank).toBeUndefined();
+    const file = converted("plain", "2026-01", 2000000, "2026-01-20", { figures: { previous: 0, closing: 2000000, points: 55555 } });
+    const anchored = points(ledger({ "data/accounts.yaml": pts, "imports/statements/plain/2026-01.yaml": file, "imports/statements/plain/2026-01.pdf": "" }).ledger, "plain", "2026-03-01")!;
+    expect(anchored).toMatchObject({ balance: 55555, bank: { close: "2026-01-20", points: 55555 } });
   });
 });

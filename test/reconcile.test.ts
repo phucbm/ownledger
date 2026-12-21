@@ -100,6 +100,9 @@ describe("statement rows: general rules", () => {
     expect(datesOf("03/10/2026 04/10/2026", "2026-10-20")).toEqual(["2026-10-03", "2026-10-04"]);
     expect(datesOf("28/12", "2027-01-20")).toEqual(["2026-12-28"]);
     expect(datesOf("2026-10-03", "2026-10-20")).toEqual(["2026-10-03"]);
+    expect(datesOf("29 NOV 2026", "2026-11-28")).toEqual(["2026-11-29"]);
+    expect(datesOf("03 DEC", "2027-01-20")).toEqual(["2026-12-03"]);
+    expect(datesOf("31 DEC 25", "2025-12-28")).toEqual(["2025-12-31"]);
   });
   it("matches Vietnamese words without their marks", () => {
     expect(plain("Hoàn tiền Thẻ")).toBe("hoan tien the");

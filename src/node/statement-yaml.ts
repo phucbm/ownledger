@@ -4,7 +4,7 @@ import type { ISODate } from "../engine/types.js";
 import { yamlText } from "../engine/write.js";
 import { STATEMENT_FILE_VERSION, type StatementFile } from "../modules/cards/bank-statements.js";
 import { VERSION } from "../worker/version.js";
-import { statementFigures, type FigureKey } from "./statement-figures.js";
+import { statementFigures, FIGURE_KEYS, type FigureKey } from "./statement-figures.js";
 import { parseStatement, pdfLines, plain, type Line, type StatementLayout } from "./statement-rows.js";
 
 /**
@@ -105,7 +105,7 @@ export function statementFromLines(lines: Line[], pdfSha: string, o: ConvertOpti
     ...(f.card ? { card: f.card } : {}),
     ...(period && Object.keys(period).length ? { period } : {}),
     ...(f.due ? { due: f.due } : {}),
-    figures: Object.fromEntries((["previous", "debits", "credits", "fees", "closing", "minimum", "limit", "available", "advance", "instalments_due"] as FigureKey[]).filter((k) => g[k] !== undefined).map((k) => [k, g[k]!])),
+    figures: Object.fromEntries(FIGURE_KEYS.filter((k) => g[k] !== undefined).map((k) => [k, g[k]!])),
     ...(f.closingLabel ? { closing_label: f.closingLabel } : {}),
     rows: parsed.rows.map((r) => ({ date: r.date, ...(r.posted ? { posted: r.posted } : {}), amount: r.amount, description: r.description })),
     check: { rows_total: rowsTotal, ...(expected !== null ? { expected } : {}), ok, notes },
