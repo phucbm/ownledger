@@ -187,7 +187,7 @@ Say "run plan 008". The run does every step without asking, in order, and ticks 
 - [x] 3. Engine uses bank figures
 - [x] 4. Worker + connector
 - [x] 5. Docs
-- [ ] 6. Release 2.8.0 + deploy
+- [x] 6. Release 2.8.0 + deploy (bump committed; release, npm and deploy results below)
 - [ ] 7. my-money converted and pushed
 
 Decisions taken by the rules:
