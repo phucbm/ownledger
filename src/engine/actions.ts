@@ -1,3 +1,4 @@
+import { MCC_RE } from "./merchants.js";
 import { parse as parseYaml } from "yaml";
 import { checkFiles } from "./check.js";
 import { flattenCategories } from "./categories.js";
@@ -86,6 +87,8 @@ export interface SimpleTx {
   plan?: string | null;
   /** The bank's posting date on a card (yyyy-mm-dd): which statement it landed on. Empty string on an edit clears it. */
   posted?: string | null;
+  /** The merchant category code the bank recorded (4 digits). Empty string on an edit clears it. */
+  mcc?: string | null;
   /** Full form: balanced lines. */
   lines?: Line[];
   /** Simple forms (when lines is not given): */
@@ -136,11 +139,17 @@ function buildAdd(t: SimpleTx, meta?: WriteMeta): Built {
     ...(t.tags?.length ? { tags: t.tags } : {}),
     ...(t.plan ? { plan: t.plan } : {}),
     ...(t.posted ? { posted: t.posted } : {}),
+    ...(t.mcc ? { mcc: t.mcc } : {}),
     lines: linesOf(t),
   };
   if (tx.posted !== undefined) checkPosted(tx);
+  if (tx.mcc !== undefined) checkMcc(tx);
   const done = trailed(tx, "add", meta);
   return { change: { addTransactions: [done] }, message: withMeta(`Add: ${t.date} ${t.note ?? ""}`.trim(), meta), tx: done };
+}
+
+function checkMcc(t: Transaction): void {
+  if (typeof t.mcc !== "string" || !MCC_RE.test(t.mcc)) throw new ActionError('mcc must be the 4-digit merchant category code the bank shows, e.g. "5411"');
 }
 
 function checkPosted(t: Transaction): void {
@@ -180,8 +189,13 @@ function buildEdit(files: FileMap, id: string, patch: Partial<SimpleTx>, meta?: 
     if (patch.posted) next.posted = patch.posted;
     else delete next.posted;
   }
+  if (patch.mcc !== undefined) {
+    if (patch.mcc) next.mcc = patch.mcc;
+    else delete next.mcc;
+  }
   if (!isDate(next.date)) throw new ActionError("date must be yyyy-mm-dd");
   if (next.posted !== undefined) checkPosted(next);
+  if (patch.mcc) checkMcc(next);
   const done = trailed(next, "edit", meta);
   return { change: { replaceTransactions: [done] }, message: withMeta(`Edit: ${next.date} ${next.note ?? ""}`.trim(), meta), tx: done, old };
 }

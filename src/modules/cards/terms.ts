@@ -8,6 +8,8 @@ export interface CashbackRule {
   categories: string[]; // category paths (prefix match)
   /** words looked for in a transaction's merchant and note (accents and case ignored); a merchant rule wins over a category rule */
   merchants: string[];
+  /** merchant category codes (4 digits): looked at after merchants and before categories, when the transaction has a code */
+  mcc: string[];
   rate: number | null; // %; null = not known yet (a name gives the categories, never the rate)
   /** the most this rule pays per period (the global cap still applies on top) */
   cap: number | null;
@@ -68,6 +70,12 @@ function amountPer(v: unknown): { amount: number; per: "statement" | "month" } |
   return null;
 }
 
+/** A rule's codes as 4-digit strings (YAML may give numbers: 742 is "0742"); anything else is dropped (check warns). */
+export const mccList = (v: unknown): string[] =>
+  (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v])
+    .map((x) => (Number.isInteger(x) && (x as number) > 0 ? String(x).padStart(4, "0") : typeof x === "string" ? x.trim() : ""))
+    .filter((x) => /^\d{4}$/.test(x));
+
 export function parseCashback(v: unknown): CashbackTerms | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const c = v as Record<string, unknown>;
@@ -78,9 +86,10 @@ export function parseCashback(v: unknown): CashbackTerms | null {
     const x = r as Record<string, unknown>;
     const categories = strings(x.categories);
     const merchants = strings(x.merchants);
-    if (!categories.length && !merchants.length) continue;
+    const mcc = mccList(x.mcc);
+    if (!categories.length && !merchants.length && !mcc.length) continue;
     const cap = amountPer(x.cap)?.amount ?? null;
-    rules.push({ categories, merchants, rate: num(x.rate) ?? null, cap, inStore: x.in_store === true, label: str(x.label) ?? null });
+    rules.push({ categories, merchants, mcc, rate: num(x.rate) ?? null, cap, inStore: x.in_store === true, label: str(x.label) ?? null });
   }
   const paid = typeof c.paid_on === "string" ? c.paid_on : "next_statement";
   const m = /^days_after:(\d+)$/.exec(paid);

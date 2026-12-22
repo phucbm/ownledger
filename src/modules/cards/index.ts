@@ -2,10 +2,11 @@ import { parse as parseYaml } from "yaml";
 import { holdingsAt } from "../../engine/balances.js";
 import { addDays, daysBetween, isDate } from "../../engine/dates.js";
 import type { ISODate, Issue, Ledger } from "../../engine/types.js";
+import { mccOf } from "../../engine/merchants.js";
 import type { AttentionItem, ModuleDef } from "../types.js";
 import { isOpen } from "../util.js";
 import { cardBlocked, cashback, cardValues, dueAfter, feeWaiver, isAnnualFee, nextClose, openClose, points, postedOf, postMarginOf, safeUntilOf, statements, type CashbackPeriod, type PointsStatus, type Statement } from "./statements.js";
-import { CARDS_FILE, STATEMENTS_FILE, cardsData, recordFor, termsOf, validMargin, type BankStatement, type CardRecord, type CardsData } from "./terms.js";
+import { CARDS_FILE, STATEMENTS_FILE, cardsData, mccList, recordFor, termsOf, validMargin, type BankStatement, type CardRecord, type CardsData } from "./terms.js";
 import { CARD_TYPES } from "./types.js";
 import { loadBankStatements } from "./bank-statements.js";
 
@@ -87,7 +88,8 @@ function checkCards(l: Ledger): Issue[] {
           const cats = Array.isArray(rule?.categories) ? (rule.categories as string[]) : [];
           for (const c of cats) if (!categoryExists(l, c)) warn("data/accounts.yaml", `${a.id} cashback.rules[${j}]`, `unknown category "${c}"`);
           if (rule?.merchants !== undefined && !(Array.isArray(rule.merchants) && rule.merchants.every((m) => typeof m === "string" && m.trim()))) warn("data/accounts.yaml", `${a.id} cashback.rules[${j}]`, "merchants: a list of words (e.g. [shopee, lazada])");
-          if (!cats.length && !(Array.isArray(rule?.merchants) && rule.merchants.length)) warn("data/accounts.yaml", `${a.id} cashback.rules[${j}]`, "a rule needs categories or merchants");
+          if (rule?.mcc !== undefined && !(Array.isArray(rule.mcc) && rule.mcc.length && mccList(rule.mcc).length === rule.mcc.length)) warn("data/accounts.yaml", `${a.id} cashback.rules[${j}]`, 'mcc: a list of 4-digit codes (e.g. ["5411", "5499"])');
+          if (!cats.length && !(Array.isArray(rule?.merchants) && rule.merchants.length) && !mccList(rule?.mcc).length) warn("data/accounts.yaml", `${a.id} cashback.rules[${j}]`, "a rule needs categories, merchants or mcc");
           if (rule?.cap !== undefined) {
             const amt = typeof rule.cap === "number" ? rule.cap : (rule.cap as Record<string, unknown> | null)?.amount;
             if (!(Number.isInteger(amt) && (amt as number) > 0)) warn("data/accounts.yaml", `${a.id} cashback.rules[${j}]`, "cap: a positive whole amount");
@@ -110,6 +112,11 @@ function checkCards(l: Ledger): Issue[] {
     const fw = d.fee_waiver as Record<string, unknown> | undefined;
     if (fw !== undefined && !(fw && typeof fw === "object" && Number.isInteger(fw.spend) && (fw.spend as number) > 0)) warn("data/accounts.yaml", a.id, "fee_waiver: { spend: <amount>, within: year }");
     if (d.fee_month !== undefined && !(Number.isInteger(d.fee_month) && (d.fee_month as number) >= 1 && (d.fee_month as number) <= 12)) warn("data/accounts.yaml", a.id, "fee_month: 1 to 12");
+  }
+  // mcc: the merchant category code the bank recorded
+  for (const x of l.transactions) {
+    if (x.mcc === undefined || x.void || mccOf(x)) continue;
+    err(`data/ledger/${x.date.slice(0, 4)}/${x.date.slice(5, 7)}.jsonl`, x.id, 'mcc: the 4-digit merchant category code, quoted ("5411")');
   }
   // posted: the bank's posting date, which says which statement a card line landed on
   for (const x of l.transactions) {

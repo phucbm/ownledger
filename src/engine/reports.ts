@@ -157,6 +157,8 @@ export interface TxQuery {
   category?: string; // prefix match on path
   /** Only this merchant (aliases and accents folded). */
   merchant?: string;
+  /** Only this merchant category code (4 digits). */
+  mcc?: string;
   text?: string;
   min?: number; // on the transaction's size (sum of positive line amounts)
   max?: number;
@@ -203,6 +205,7 @@ export function queryTransactions(l: Ledger, q: TxQuery): { total: number; items
       const m = merchantOf(l, t);
       if (!(m && sameMerchant(l, m, q.merchant))) continue;
     }
+    if (q.mcc && t.mcc !== q.mcc) continue;
     if (q.who && t.who !== q.who) continue;
     if (q.event && t.event !== q.event) continue;
     if (q.tag && !(t.tags ?? []).includes(q.tag)) continue;

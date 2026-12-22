@@ -123,6 +123,17 @@ describe("best_card", () => {
     expect(r.cards[0]).toMatchObject({ account: "card-visa", source: "none" });
   });
 
+  it("sends a code the owner gave, never one learned from the ledger", async () => {
+    const learned = { ...L, transactions: [...L.transactions, { id: "m1", date: "2026-01-01", merchant: "Co.op Mart", mcc: "5262", lines: [{ account: "card-visa", amount: -1000 }, { category: "food/groceries", amount: 1000 }] }] };
+    const { ow, calls } = fakeOw();
+    const r: any = await bestCard(learned, ASOF, ow, { amount: 1000, merchant: "Co.op Mart" });
+    expect(r.mcc).toMatchObject({ source: "last seen", mcc: "5262", date: "2026-01-01" });
+    await bestCard(learned, ASOF, ow, { amount: 1000, mcc: "5411" });
+    const asked = calls.filter((c) => c.tool === "rank_cards_for_spend").map((c) => c.args.purchase as any);
+    expect(asked[0].mcc).toBeUndefined();
+    expect(asked[1]).toMatchObject({ mcc: "5411" });
+  });
+
   it("best_card works without OpenWallet (own terms only); with it on, cards without terms are looked up", async () => {
     const off = await connect({ openwallet: null });
     expect(await off.tools()).toContain("best_card");
@@ -166,7 +177,7 @@ describe("card_terms_from_openwallet", () => {
     expect(r.suggestion.cashback).toEqual({
       base: 0.5,
       rules: [
-        { categories: [], rate: 10, cap: 300000, in_store: true, label: "dining" },
+        { categories: [], mcc: ["5812"], rate: 10, cap: 300000, in_store: true, label: "dining" },
         { merchants: ["shopee", "tiktok shop"], rate: 8, cap: 300000 },
       ],
       cap: { amount: 1200000, per: "statement" },

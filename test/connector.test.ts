@@ -191,6 +191,16 @@ describe("connector: pool and cards", () => {
     expect(p.transactions[0].lines).toEqual([["cash", -50000], ["food/cafe", 50000]]);
   });
 
+  it("mcc: preview, apply, filter, and best_card says which code it used (#10)", async () => {
+    const w = world();
+    const p = await w.call("edit_transaction", { id: "a2", mcc: "5812", merchant: "Bistro", reason: "bank shows 5812" });
+    expect(p.transactions[0].mcc).toBe("5812");
+    await w.call("apply", { preview_id: p.preview_id });
+    expect((await w.call("transactions", { mcc: "5812" })).items.map((t: { id: string }) => t.id)).toEqual(["a2"]);
+    const best = await w.call("best_card", { merchant: "bistro", amount: 1000, date: "2026-11-02" });
+    expect(best.mcc).toMatchObject({ source: "last seen", mcc: "5812", date: "2026-10-20", account: "card" });
+  });
+
   it("best_card and cards say why a card is left out (#9)", async () => {
     const w = world({ ...base, "data/cards.yaml": "- {id: c, kind: credit, account: card, status: locked}\n" });
     const left_out = [{ account: "card", name: "Card", why: "status locked in data/cards.yaml" }];
