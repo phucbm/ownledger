@@ -4,7 +4,7 @@ import { addDays, daysBetween, isDate } from "../../engine/dates.js";
 import type { ISODate, Issue, Ledger } from "../../engine/types.js";
 import type { AttentionItem, ModuleDef } from "../types.js";
 import { isOpen } from "../util.js";
-import { cashback, cardValues, dueAfter, feeWaiver, isAnnualFee, nextClose, openClose, points, postedOf, postMarginOf, safeUntilOf, statements, type CashbackPeriod, type PointsStatus, type Statement } from "./statements.js";
+import { cardBlocked, cashback, cardValues, dueAfter, feeWaiver, isAnnualFee, nextClose, openClose, points, postedOf, postMarginOf, safeUntilOf, statements, type CashbackPeriod, type PointsStatus, type Statement } from "./statements.js";
 import { CARDS_FILE, STATEMENTS_FILE, cardsData, recordFor, termsOf, validMargin, type BankStatement, type CardRecord, type CardsData } from "./terms.js";
 import { CARD_TYPES } from "./types.js";
 import { loadBankStatements } from "./bank-statements.js";
@@ -141,6 +141,8 @@ export interface CardSummary {
   bank: string | null;
   last4: string | null;
   status: string;
+  /** why it can't be used now (closed, or its record's status), as best_card sees it; null = usable */
+  blocked: string | null;
   owed: number;
   limit: number | null;
   /** At least this limit: the most ever owed (when no limit is set). */
@@ -208,6 +210,7 @@ export function cardList(l: Ledger, asOf: ISODate, o: { includeClosed?: boolean 
       bank: t.bank,
       last4: t.last4,
       status: rec?.status ?? (isOpen(a, asOf) ? "active" : "cancelled"),
+      blocked: cardBlocked(l, a, asOf),
       owed,
       limit: t.limit,
       limitAtLeast: t.limit === null && maxOwed > 0 ? maxOwed : null,

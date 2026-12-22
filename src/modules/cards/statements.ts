@@ -6,7 +6,7 @@ import { dueDates } from "../loans/engine.js";
 import { isOpen } from "../util.js";
 import { fold } from "../../engine/reports.js";
 import { bankAmountOf, bankStatementFor } from "./bank-statements.js";
-import { cardsData, recordFor, termsOf, type CardRecord, type CardTerms, type CashbackRule, type CashbackTerms } from "./terms.js";
+import { CARDS_FILE, cardsData, recordFor, termsOf, type CardRecord, type CardTerms, type CashbackRule, type CashbackTerms } from "./terms.js";
 
 /* ------------------------------------------------------------------ dates */
 
@@ -621,18 +621,53 @@ export interface BestCard {
   reason: string; // one line, plain English (the dashboard builds its own in the UI language)
 }
 
+/** Why a card can't be used on a date (its account is closed, or its record's status in data/cards.yaml); null = usable. */
+export function cardBlocked(l: Ledger, a: Account, date: ISODate): string | null {
+  if (!isOpen(a, date)) return `account closed ${a.closed}`;
+  const status = recordFor(l, a.id)?.status;
+  return status === "cancelled" || status === "locked" || status === "inactive" ? `status ${status} in ${CARDS_FILE}` : null;
+}
+
+/** Credit cards, and debit cards with cashback: the ones bestCard ranks when they can be used. */
+function payingCards(l: Ledger): { a: Account; rec?: CardRecord }[] {
+  return l.accounts
+    .map((a) => ({ a, rec: recordFor(l, a.id) }))
+    .filter(({ a, rec }) => a.type === "credit_card" || Boolean(rec && rec.kind === "debit" && rec.cashback));
+}
+
+const limitLeftOf = (t: CardTerms, balance: number | undefined) => (t.limit === null ? null : t.limit + (balance ?? 0));
+
+export interface LeftOutCard {
+  account: string;
+  name: string;
+  why: string;
+}
+
+/** The cards bestCard doesn't rank for this purchase, and why. Closed accounts are not listed unless named in `accounts`. */
+export function bestCardLeftOut(l: Ledger, q: { amount?: number; date: ISODate; accounts?: string[] }): LeftOutCard[] {
+  const owed = holdingsAt(l, q.date);
+  const out: LeftOutCard[] = [];
+  for (const { a, rec } of payingCards(l)) {
+    if (q.accounts?.length ? !q.accounts.includes(a.id) : !isOpen(a, q.date)) continue;
+    let why = cardBlocked(l, a, q.date);
+    if (why && isOpen(a, q.date) && rec?.status !== "cancelled") {
+      const spent = cashback(l, a.id, q.date).find((p) => p.open)?.spend ?? statements(l, a.id, q.date).find((s) => s.open)?.purchases ?? 0;
+      if (spent > 0) why += `, but ${spent} was spent on it this period: the status may be out of date`;
+    }
+    if (!why) {
+      const left = limitLeftOf(termsOf(a, rec), owed.get(a.id)?.amount);
+      if (left !== null && left < (q.amount ?? 0)) why = `not enough limit left (${left})`;
+    }
+    if (why) out.push({ account: a.id, name: a.name, why });
+  }
+  return out;
+}
+
 export function bestCard(l: Ledger, q: { category: string; amount?: number; date: ISODate; merchant?: string }): BestCard[] {
   const amount = q.amount ?? 0;
   const owed = holdingsAt(l, q.date);
-  const recs = cardsData(l).records;
   const text = q.merchant ? fold(q.merchant) : undefined;
-  const candidates: { a: Account; rec?: CardRecord }[] = [];
-  for (const a of l.accounts) {
-    if (!isOpen(a, q.date)) continue;
-    const rec = recs.find((r) => r.account === a.id);
-    if (rec && (rec.status === "cancelled" || rec.status === "locked" || rec.status === "inactive")) continue;
-    if (a.type === "credit_card" || (rec && rec.kind === "debit" && rec.cashback)) candidates.push({ a, rec });
-  }
+  const candidates = payingCards(l).filter(({ a }) => !cardBlocked(l, a, q.date));
   const out: BestCard[] = [];
   for (const { a, rec } of candidates) {
     const t = termsOf(a, rec);
@@ -659,7 +694,7 @@ export function bestCard(l: Ledger, q: { category: string; amount?: number; date
     const earn = raw === null ? null : capLeft === null ? raw : Math.min(raw, capLeft);
     const payBy = a.type === "credit_card" ? interestFreeUntil(t, q.date) : null;
     const freeDays = payBy ? daysBetween(q.date, payBy) : null;
-    const limitLeft = t.limit === null ? null : t.limit + (owed.get(a.id)?.amount ?? 0);
+    const limitLeft = limitLeftOf(t, owed.get(a.id)?.amount);
     const bits = [
       rate === null ? "cashback rate not set" : `${rate}%${rule && (rule.label || rule.merchants.length) ? ` on ${ruleLabel(rule)}` : ""}${capLeft !== null ? ` (cap left ${capLeft})` : ""}`,
       ...(rule?.inStore ? ["in store only, not online"] : []),
