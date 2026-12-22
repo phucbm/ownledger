@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { addDays } from "../engine/dates.js";
 import type { ISODate } from "../engine/types.js";
 import { yamlText } from "../engine/write.js";
-import { STATEMENT_FILE_VERSION, type StatementFile } from "../modules/cards/bank-statements.js";
+import { printedMcc, STATEMENT_FILE_VERSION, type StatementFile } from "../modules/cards/bank-statements.js";
 import { VERSION } from "../worker/version.js";
 import { statementFigures, FIGURE_KEYS, type FigureKey } from "./statement-figures.js";
 import { parseStatement, pdfLines, plain, type Line, type StatementLayout } from "./statement-rows.js";
@@ -111,7 +111,10 @@ export function statementFromLines(lines: Line[], pdfSha: string, o: ConvertOpti
     ...(f.due ? { due: f.due } : {}),
     figures: Object.fromEntries(FIGURE_KEYS.filter((k) => g[k] !== undefined).map((k) => [k, g[k]!])),
     ...(f.closingLabel ? { closing_label: f.closingLabel } : {}),
-    rows: parsed.rows.map((r) => ({ date: r.date, ...(r.posted ? { posted: r.posted } : {}), amount: r.amount, description: r.description })),
+    rows: parsed.rows.map((r) => {
+      const mcc = printedMcc(r.description);
+      return { date: r.date, ...(r.posted ? { posted: r.posted } : {}), amount: r.amount, description: r.description, ...(mcc ? { mcc } : {}) };
+    }),
     check: { rows_total: rowsTotal, ...(expected !== null ? { expected } : {}), ok, notes },
   };
   const header = `# Made by ownledger from ${o.month}.pdf (do not edit; rebuild: ownledger statements convert ${o.account} ${o.month})\n`;

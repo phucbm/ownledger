@@ -42,6 +42,8 @@ export function bankStatementView(l: Ledger, account: string, st: Statement, asO
         .filter((x) => (x.post ?? x.date) >= st.from && (x.post ?? x.date) <= st.close)
         .map((x) => ({ id: x.id, date: x.date, amount: x.amount, note: x.note }));
       out.matched_rows = r.matched;
+      const codes = r.codes.filter((x) => x.statement.month === file.month);
+      if (codes.length) out.mcc_to_save = codes.map((x) => ({ ...x.hint, ...(x.was ? { was: x.was } : {}), date: x.ledger.date, amount: x.ledger.amount, note: x.ledger.note, description: x.statement.description }));
     }
   }
   return out;

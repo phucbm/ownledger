@@ -2,9 +2,10 @@
 // (details.cashback / data/cards.yaml) are ranked here, nothing sent anywhere. Cards without terms ask OpenWallet,
 // when the owner turned it on (an outside source): those cards are looked up each time by their product name
 // (details.product, or the account name) and bank, and nothing OpenWallet returns is stored.
+import { lastMcc } from "../engine/merchants.js";
 import { budgets, cards, fold, type CardStatus, type ISODate, type Ledger } from "../engine/index.js";
 import { bestCard as localBestCard, bestCardLeftOut, type BestCard as LocalRow } from "../modules/cards/statements.js";
-import { recordFor, termsOf } from "../modules/cards/terms.js";
+import { mccList, recordFor, termsOf } from "../modules/cards/terms.js";
 import type { OpenWallet } from "./openwallet.js";
 
 export interface BestCardInput {
@@ -14,6 +15,8 @@ export interface BestCardInput {
   /** for OpenWallet: where (Shopee, Co.opmart…) or what kind (groceries, dining…) */
   merchant?: string;
   kind?: string;
+  /** the merchant category code, when the owner knows it; else the one last recorded at the merchant is used */
+  mcc?: string;
   date?: ISODate;
   accounts?: string[];
 }
@@ -80,8 +83,9 @@ async function resolveWhat(ow: OpenWallet, input: BestCardInput): Promise<{ merc
     if (!m) throw new Error(`OpenWallet doesn't know the merchant "${input.merchant}". Give kind instead (e.g. groceries, dining, fuel).`);
     return { merchant: m.slug, label: m.name };
   }
+  if (!input.kind) return { label: `MCC ${input.mcc}` }; // asked only with a merchant, a kind or a code
   const kinds = ((await ow.call("list_spending_categories", {}))?.categories ?? []) as { slug: string; label: string }[];
-  const k = fold(input.kind!.trim());
+  const k = fold(input.kind.trim());
   const hit = kinds.find((x) => fold(x.slug) === k || fold(x.label) === k) ?? kinds.find((x) => fold(x.label).includes(k) || fold(x.slug).includes(k));
   if (!hit) throw new Error(`OpenWallet has no spending kind "${input.kind}". Its kinds: ${kinds.map((x) => x.slug).join(", ")}`);
   return { intent: hit.slug, label: hit.label };
@@ -121,7 +125,7 @@ async function openWalletRows(l: Ledger, asOf: ISODate, ow: OpenWallet, mine: Ca
   if (found.length) {
     const states = found.map((f) => ({ id: f.ow.id, spend_so_far: Math.max(0, f.card.period.spent - f.card.period.refunds), cap_used: Math.max(0, f.card.period.cashback) }));
     const r = await ow.call("rank_cards_for_spend", {
-      purchase: { amount: input.amount, date, ...(what.merchant ? { merchant: what.merchant } : { intent: what.intent }) },
+      purchase: { amount: input.amount, date, ...(what.merchant ? { merchant: what.merchant } : what.intent ? { intent: what.intent } : {}), ...(input.mcc ? { mcc: input.mcc } : {}) },
       cards: states,
       limit: 20,
     });
@@ -152,7 +156,10 @@ async function openWalletRows(l: Ledger, asOf: ISODate, ow: OpenWallet, mine: Ca
 export async function bestCard(l: Ledger, asOf: ISODate, ow: OpenWallet | null, input: BestCardInput) {
   const date = input.date ?? asOf;
   const amount = input.amount ?? 0;
-  let local: LocalRow[] = localBestCard(l, { category: input.category ?? "", amount, date, merchant: input.merchant });
+  if (input.mcc !== undefined && !/^\d{4}$/.test(input.mcc)) throw new Error('mcc must be the 4-digit merchant category code, e.g. "5411"');
+  const seen = !input.mcc && input.merchant ? lastMcc(l, input.merchant, date, input.category) : null;
+  const mcc = input.mcc ?? seen?.mcc;
+  let local: LocalRow[] = localBestCard(l, { category: input.category ?? "", amount, date, merchant: input.merchant, mcc });
   const leftOut = bestCardLeftOut(l, { amount, date, accounts: input.accounts });
   if (input.accounts?.length) {
     const known = new Set([...local, ...leftOut].map((r) => r.account));
@@ -167,14 +174,15 @@ export async function bestCard(l: Ledger, asOf: ISODate, ow: OpenWallet | null, 
     return termsOf(a, recordFor(l, id)).cashback !== null;
   };
   const assumptions: string[] = [];
-  if (!input.category) assumptions.push("No category given: cards with your own terms use their base rate.");
+  if (!input.category) assumptions.push(`No category given: cards with your own terms use their base rate${input.merchant || mcc ? ", unless a rule matches the merchant or its code" : ""}.`);
+  if (seen) assumptions.push(`Code ${seen.mcc} is the one last seen at ${input.merchant} (${seen.date}${seen.category ? `, ${seen.category}` : ""}), used for cards with your own terms: the bank may record another one this time (in store, online or in an app; another card).`);
   const without = local.filter((r) => !hasTerms(r.account));
   const status = cards(l, date);
   const asking = without.map((r) => status.find((c) => c.account === r.account)).filter((c): c is CardStatus => Boolean(c));
   let fromOw: Awaited<ReturnType<typeof openWalletRows>> | null = null;
   if (ow && asking.length) {
     if (!input.amount) assumptions.push("OpenWallet not asked: give the amount.");
-    else if (!input.merchant && !input.kind) assumptions.push("OpenWallet not asked: give a merchant (e.g. Shopee) or a kind (e.g. groceries) for the cards without your own terms.");
+    else if (!input.merchant && !input.kind && !input.mcc) assumptions.push("OpenWallet not asked: give a merchant (e.g. Shopee) or a kind (e.g. groceries) for the cards without your own terms.");
     else fromOw = await openWalletRows(l, asOf, ow, asking, { ...input, amount: input.amount }, date);
   }
   if (fromOw) assumptions.push(...fromOw.assumptions);
@@ -196,7 +204,8 @@ export async function bestCard(l: Ledger, asOf: ISODate, ow: OpenWallet | null, 
   rows.sort((x, y) => effective(y) - effective(x) || (y.freeDays ?? -1) - (x.freeDays ?? -1) || (y.limitLeft ?? 0) - (x.limitLeft ?? 0));
 
   return {
-    purchase: { amount: input.amount ?? null, date, category: input.category ?? null, merchant: input.merchant ?? null, kind: input.kind ?? null },
+    purchase: { amount: input.amount ?? null, date, category: input.category ?? null, merchant: input.merchant ?? null, kind: input.kind ?? null, mcc: mcc ?? null },
+    ...(mcc ? { mcc: seen ? { source: "last seen", ...seen } : { source: "given", mcc } } : {}),
     cards: rows.slice(0, 10),
     ...(leftOut.length ? { left_out: leftOut } : {}),
     ...(fromOw?.notMatched.length ? { not_matched: fromOw.notMatched } : {}),
@@ -237,15 +246,17 @@ export async function termsFromOpenWallet(l: Ledger, asOf: ISODate, ow: OpenWall
       continue;
     }
     const merchants: string[] = Array.isArray(r.merchants) ? r.merchants.map((m: string) => m.replace(/-/g, " ")) : [];
+    const mcc = merchants.length ? [] : mccList(r.mcc); // a shop's rule pays at that shop, not everywhere with its code
     const rule: Record<string, unknown> = {
       ...(merchants.length ? { merchants } : { categories: [] }),
+      ...(mcc.length ? { mcc } : {}),
       rate,
       ...(r.cap?.amount ? { cap: r.cap.amount } : {}),
       ...(r.scope?.channel === "offline" ? { in_store: true } : {}),
       ...(intents.length ? { label: intents.join(", ") } : {}),
     };
     rules.push(rule);
-    toMap.push({ rule: rules.length - 1, intents, ...(r.mcc ? { mcc: r.mcc } : {}), ...(r.note ? { note: r.note } : {}), ...(merchants.length ? { merchants_note: "matched in the transaction's merchant or note" } : { categories: "pick the owner's categories (rules tool)" }) });
+    toMap.push({ rule: rules.length - 1, intents, ...(r.mcc ? { mcc: r.mcc } : {}), ...(r.note ? { note: r.note } : {}), ...(merchants.length ? { merchants_note: "matched in the transaction's merchant or note" } : { categories: "pick the owner's categories (rules tool): used for purchases with no code" }) });
   }
   const payout = cb.redemption === "auto_statement_credit" || cb.redemption === "auto" ? "auto" : "points";
   if (cb.max_active_rules === 1 && rules.length > 1) notes.push("only one group earns at a time (the owner picks it): keep only the chosen rule");

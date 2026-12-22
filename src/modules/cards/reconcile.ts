@@ -1,6 +1,8 @@
 import { addDays, daysBetween } from "../../engine/dates.js";
 import type { ISODate, Ledger, Transaction } from "../../engine/types.js";
-import { postDateFor, statements } from "./statements.js";
+import { flattenCategories } from "../../engine/categories.js";
+import { mccOf } from "../../engine/merchants.js";
+import { lineKind, postDateFor, statements } from "./statements.js";
 
 /**
  * Every filed statement of a card against the ledger (plan 005). Reports only; never writes.
@@ -11,7 +13,7 @@ import { postDateFor, statements } from "./statements.js";
 export interface FiledStatement {
   month: string; // YYYY-MM of the close date
   path: string;
-  rows: { date: ISODate; amount: number; description: string }[];
+  rows: { date: ISODate; amount: number; description: string; mcc?: string }[];
   closing: number | null; // the bank's figure read from the PDF (positive = owed)
   error?: string; // the PDF couldn't be read
 }
@@ -79,6 +81,8 @@ export interface ReconcileResult {
   joined: { statement: RowRef[]; ledger: LedgerRow[] }[];
   /** Statement rows missing on the ledger that cancel out (a purchase refunded in full as cashback). */
   netZero: RowRef[][];
+  /** Purchases whose statement row prints a merchant code the ledger doesn't have (or has another): only rows with one possible match. */
+  codes: { statement: RowRef; ledger: LedgerRow; mcc: string; was: string | null; hint: { op: "edit"; id: string; mcc: string } }[];
 }
 
 const DAYS = 7;
@@ -116,10 +120,10 @@ export function reconcile(l: Ledger, account: string, filed: FiledStatement[], a
     .map((f) => ({ month: f.month, from: "", close: "", file: f.path, rows: f.rows.length, bank: f.closing, bankFrom: f.closing === null ? null : "pdf", ledger: null, diff: null, change: null, timing: 0, missing: 0, error: f.error ?? "ownledger has no closed statement period closing this month" }));
 
   // every statement row, with its month
-  type S = RowRef & { k: number; done: boolean };
+  type S = RowRef & { mcc?: string; k: number; done: boolean };
   type L = LedgerRow & { done: boolean };
   const srows: S[] = [];
-  for (const f of used) for (const r of f.rows) srows.push({ date: r.date, amount: r.amount, description: r.description, month: f.month, k: srows.length, done: false });
+  for (const f of used) for (const r of f.rows) srows.push({ date: r.date, amount: r.amount, description: r.description, month: f.month, ...(r.mcc ? { mcc: r.mcc } : {}), k: srows.length, done: false });
   const first = used[0] ? byMonth.get(used[0].month)! : null;
   const last = used.length ? byMonth.get(used[used.length - 1]!.month)! : null;
   const from = first?.from ?? asOf;
@@ -139,6 +143,21 @@ export function reconcile(l: Ledger, account: string, filed: FiledStatement[], a
     p.s.done = p.r.done = true;
     kept.push({ s: [p.s], r: [p.r] });
     matched++;
+  }
+
+  // the code the bank prints, for a purchase or refund matched one to one (two equal amounts that week: no telling which, so not offered)
+  const byId = new Map(l.transactions.map((t) => [t.id, t]));
+  const { map: cats } = flattenCategories(l.categories);
+  const tries = new Map<S | L, number>();
+  for (const p of pairs) for (const x of [p.s, p.r]) tries.set(x, (tries.get(x) ?? 0) + 1);
+  const codes: ReconcileResult["codes"] = [];
+  for (const { s, r } of pairs) {
+    if (!s.mcc || tries.get(s) !== 1 || tries.get(r) !== 1) continue;
+    const t = byId.get(r.id)!;
+    const kind = lineKind(t, account, cats)?.kind;
+    const was = mccOf(t);
+    if ((kind !== "purchase" && kind !== "refund") || was === s.mcc) continue;
+    codes.push({ statement: ref(s), ledger: plainL(r), mcc: s.mcc, was, hint: { op: "edit", id: r.id, mcc: s.mcc } });
   }
 
   // 2. two or three rows on one side that add up to one on the other (a fee and its VAT; a purchase with its DCC fee and VAT)
@@ -252,5 +271,6 @@ export function reconcile(l: Ledger, account: string, filed: FiledStatement[], a
     otherAccount,
     joined,
     netZero,
+    codes,
   };
 }

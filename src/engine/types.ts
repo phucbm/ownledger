@@ -74,6 +74,8 @@ export interface Transaction {
   who?: string | null;
   /** Where the money went (Shopee, Kingfood...), as the owner says it; `data/merchants.yaml` can fold aliases. */
   merchant?: string;
+  /** Merchant category code the bank recorded, 4 digits ("5411"): from the statement or the bank's app, never a guess. */
+  mcc?: string;
   event?: string | null;
   plan?: string | null;
   void?: boolean;

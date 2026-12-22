@@ -92,6 +92,7 @@ and earned this statement period, next to your available credit, due date and bu
 - **What is sent, only when you ask `best_card`:** each card's product name and bank (`details.product`, or the account
   name, and `details.bank`), the purchase (amount, merchant or kind, date), and per card the spend and cashback booked
   this statement period. Never account ids, notes, balances, limits or any other transaction.
+- **Merchant codes:** a code you give in the question is sent; one learned from your ledger is not.
 - **Nothing is stored:** your data never holds OpenWallet ids or slugs; cards are looked up by name each time.
   Set `details.product` to the bank's own name for the card (e.g. `MSB Visa Online`) so it is found.
 - **Copy a card's terms once:** `card_terms_from_openwallet` shows OpenWallet's cashback rules shaped like your own
@@ -155,7 +156,14 @@ cashback:
   rules:
     - { categories: [food/eating-out], rate: 10, cap: 300000, in_store: true, label: dining }
     - { merchants: [shopee, lazada], rate: 8, cap: 300000 }   # words in the merchant or note
+    - { mcc: ["5411", "5499"], categories: [food/groceries], rate: 5 }   # the bank's merchant codes
 ```
+
+Banks pay by the **merchant category code** (MCC) they record, which can differ from your category (a delivery app's
+groceries may post as a taxi). Save it on the transaction as `mcc` when the bank shows it. A merchant rule is looked at
+first, then the code, then the category; a purchase with a code is never paid by the category of a rule that lists codes.
+`best_card` uses the code last seen at a shop and says when. Some statements print the code: `card_statement` offers those
+for the purchases it matched.
 
 `cards` then gives, for the open statement, each rule's earnings against its cap, the **room** (how much more spending
 still earns cashback), the **last safe day** (statement date − `post_margin_days`), the statement date and its

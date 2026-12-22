@@ -21,7 +21,7 @@ export interface StatementFile {
   due?: ISODate;
   figures: Partial<Record<"previous" | "debits" | "credits" | "fees" | "closing" | "minimum" | "limit" | "available" | "advance" | "instalments_due" | "points", number>>;
   closing_label?: string;
-  rows: { date: ISODate; posted?: ISODate; amount: number; description: string; original?: string }[];
+  rows: { date: ISODate; posted?: ISODate; amount: number; description: string; original?: string; mcc?: string }[];
   check: { rows_total: number; expected?: number; ok: boolean; notes: string[] };
 }
 
@@ -33,6 +33,15 @@ export interface BankStatementFile extends StatementFile {
   pdf: boolean;
 }
 
+/** Codes in use (ISO 18245 ranges). 1800-2740 is not one of them, so a year ("2026-Nov") is never read as a code. */
+const isMcc = (n: number) => (n >= 742 && n <= 1799) || (n >= 2741 && n <= 4999) || (n >= 5013 && n <= 9999);
+
+/** The merchant category code a bank prints at the end of a row with its name ("CITY HOSPITAL 8062-Hospitals"); undefined when it doesn't. */
+export function printedMcc(description: string): string | undefined {
+  const m = /(?:^|\s)(\d{4})\s?-\s?[A-Z][a-z]{2,}[^\d]*$/.exec(description);
+  return m && isMcc(Number(m[1])) ? m[1] : undefined;
+}
+
 /** Every converted statement in the files (broken ones become warnings, never a crash). */
 export function loadBankStatements(files: Record<string, string>, issues: Issue[]): BankStatementFile[] {
   const out: BankStatementFile[] = [];
@@ -42,7 +51,12 @@ export function loadBankStatements(files: Record<string, string>, issues: Issue[
     try {
       const v = parseYaml(files[path]!) as Partial<StatementFile> | null;
       if (!v || typeof v !== "object" || typeof v.figures !== "object" || !Array.isArray(v.rows) || typeof v.check !== "object") throw new Error("not a statement file");
-      out.push({ ...(v as StatementFile), account: m[1]!, path, month: m[2]!, pdf: files[path.replace(/\.yaml$/, ".pdf")] !== undefined });
+      // files converted before 2.9 have the code only in the description
+      const rows = (v.rows as StatementFile["rows"]).map((r) => {
+        const mcc = typeof r?.description === "string" && r.mcc === undefined ? printedMcc(r.description) : undefined;
+        return mcc ? { ...r, mcc } : r;
+      });
+      out.push({ ...(v as StatementFile), rows, account: m[1]!, path, month: m[2]!, pdf: files[path.replace(/\.yaml$/, ".pdf")] !== undefined });
     } catch (e) {
       issues.push({ level: "warning", file: path, message: `can't read this converted statement (${(e as Error).message.split("\n")[0]}); rebuild it with ownledger statements convert` });
     }

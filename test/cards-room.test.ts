@@ -187,7 +187,7 @@ describe("checks", () => {
     const { warnings } = ledger([], { "data/accounts.yaml": bad });
     const msgs = warnings.map((w) => w.message).join("\n");
     expect(msgs).toMatch(/post_margin_days/);
-    expect(msgs).toMatch(/needs categories or merchants/);
+    expect(msgs).toMatch(/needs categories, merchants or mcc/);
     expect(msgs).toMatch(/cap: a positive whole amount/);
   });
 });

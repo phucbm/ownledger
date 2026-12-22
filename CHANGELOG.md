@@ -2,6 +2,17 @@
 
 ## 2.9.0 (2026-12-22)
 
+- **Merchant category codes** (#10): a transaction can carry `mcc`, the 4-digit code the bank recorded (`add_transaction`,
+  `edit_transaction` and `batch` set it, an empty string clears it; `transactions` shows and filters by it; `check` refuses
+  anything but 4 digits). Cashback rules accept `mcc: ["5411", "5499"]`. A merchant rule is looked at first, then the code,
+  then the category; with a code, a rule that lists codes pays only on those. Without codes nothing changes.
+- **`best_card` learns the code:** at a merchant seen before it uses the code last recorded there (the last one in the same
+  category when there is one) and says so with its date, card and any other code seen. You can also give `mcc`. OpenWallet
+  gets a code only when you gave one.
+- **Codes on statements:** a code printed at the end of a row with its name (`8062-Hospitals`) is kept as the row's `mcc`,
+  also for statements converted before. `card_statement` lists the ones to save for matched purchases (`mcc_to_save`), and
+  `ownledger statements reconcile` prints them. Two equal amounts in the same week are left out: no telling which is which.
+- `card_terms_from_openwallet` puts OpenWallet's codes in the proposed rules (not in a shop's own rule).
 - **`cards` and `best_card` agree on which cards can be used** (#9): `cards` shows each card's `status`, with `not_usable`
   saying why a card is left out. `best_card` lists the cards it didn't rank in `left_out`, each with the reason (status
   locked, inactive or cancelled in `data/cards.yaml`, or not enough limit left), and says when a card marked unusable has

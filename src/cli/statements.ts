@@ -10,7 +10,7 @@ import { readDataDir } from "../node/files.js";
 import { plan } from "../engine/actions.js";
 import { yamlText } from "../engine/write.js";
 import { STATEMENTS_FILE, withBankAmounts } from "../modules/cards/terms.js";
-import { loadBankStatements, STATEMENT_FILE_VERSION } from "../modules/cards/bank-statements.js";
+import { loadBankStatements, printedMcc, STATEMENT_FILE_VERSION } from "../modules/cards/bank-statements.js";
 import { convertPdf, sha256 } from "../node/statement-yaml.js";
 import { reconcile, type FiledStatement, type ReconcileResult } from "../modules/cards/reconcile.js";
 import { linesText, parseStatement, pdfLines } from "../node/statement-rows.js";
@@ -402,7 +402,7 @@ async function reconcileCmd(root: string, args: string[]): Promise<number> {
     try {
       const lines = await pdfLines(new Uint8Array(readFileSync(join(root, f.path))));
       const parsed = p ? parseStatement(lines, p, layout, l.meta.base) : { rows: [], closing: null };
-      filed.push({ month: f.month, path: f.path, rows: parsed.rows, closing: parsed.closing });
+      filed.push({ month: f.month, path: f.path, rows: parsed.rows.map((x) => ({ ...x, mcc: printedMcc(x.description) })), closing: parsed.closing });
     } catch (e) {
       filed.push({ month: f.month, path: f.path, rows: [], closing: null, error: `can't read the PDF (${e instanceof Error ? e.message : e}); still locked? file it with \`ownledger statements add\`` });
     }
@@ -434,6 +434,10 @@ function printReconcile(r: ReconcileResult): void {
   if (r.amountDiffs.length) {
     console.log(`\n## Different amount (${r.amountDiffs.length}): statement → ledger\n`);
     for (const x of r.amountDiffs) console.log(`- ${x.statement.date} ${fmt(x.statement.amount)} → ledger ${x.ledger.date} ${fmt(x.ledger.amount)} "${x.ledger.note}" (${x.ledger.id})`);
+  }
+  if (r.codes.length) {
+    console.log(`\n## Merchant codes the bank printed, not on the ledger (${r.codes.length})\n`);
+    for (const x of r.codes) console.log(`- ${row(x.statement)} → mcc ${x.mcc}${x.was ? ` (ledger has ${x.was})` : ""} on ${x.ledger.id} "${x.ledger.note}"`);
   }
   if (r.otherAccount.length) {
     console.log(`\n## Probably booked on another account (${r.otherAccount.length})\n`);

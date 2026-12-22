@@ -44,6 +44,7 @@ amounts, and never write without the owner's go. `npx ownledger check` must pass
 - `void: true` hides a transaction but keeps it in history. Don't delete lines from ledger files.
 - `plan: "<plan id>"` marks a payment of an instalment, loan or premium.
 - `posted: "yyyy-mm-dd"` on a card transaction: the bank's posting date, which decides its statement (see Cards).
+- `mcc: "5411"`: the merchant category code the bank recorded, 4 digits, quoted. From its statement or app, never a guess. Card cashback matches on it (see Cards).
 - `src: {import, key}` ties an imported transaction to its source row. Never change it.
 - `trail: [{op, at, via, client?, reason?}]` records each add/edit/void made through a connector (who, when, why). Append only; never edit or remove entries.
 
@@ -60,6 +61,9 @@ A credit card is an account (`type: credit_card`): purchases on it, payments to 
 `statement_day`, `due_day`, `limit`, `bank`, `number_last4`, `annual_fee`, `fee_month` (1-12, also the start of the card year),
 `fee_waiver: {spend, within: year}`, `free_days_max`, `post_margin_days` (0-10, default 3; also in `cashback`), and
 `cashback: {base, rules: [{categories: [paths], rate}], cap: {amount, per}, min_spend: {amount, per}, spend_max: {amount, per}, paid_on: next_statement | days_after:<n>}`
+A rule can also have `merchants: [words]` and `mcc: ["5411", "5499"]`; any one of the three is enough. Order: a rule whose merchant
+word is in the transaction, then one listing its `mcc`, then its category. When the transaction has a code, a rule that lists codes
+never pays by category. `in_store` is only a reminder: a transaction doesn't say whether it was online.
 (`per` is `statement` or `month`; rates are %; a rule's `rate: null` means not known yet).
 `from_name: [keys]` lists the keys read from codes in an import's wallet names (🗓️ statement day, 💸 due day, category emoji,
 🎉MM/YY anniversary, `1-5tr` spend band, `*1234`); a re-import updates only those, never a key the owner set.
@@ -93,7 +97,7 @@ dashboard ("Statement PDF" on a statement) and never reads it. Optional: a repo 
 Every statement PDF has a YAML twin, `<YYYY-MM>.yaml`, written on the owner's computer: `version`, `account`, `source` and
 `source_sha256` (so a changed PDF is noticed), `period`, `due`, `figures` (`previous`, `debits`, `credits`, `fees`, `closing`,
 `minimum`, `limit`, `available`; owed is positive, any figure not found is left out), `rows` (`date`, `posted` when the bank
-prints a posting date, `amount` with the ledger's signs: negative = spent on the card, `description`) and `check`
+prints a posting date, `mcc` when it prints the merchant code, `amount` with the ledger's signs: negative = spent on the card, `description`) and `check`
 (`rows_total` against `expected`, `ok`, `notes`). Trust the rows only when `check.ok` is true; otherwise say what the notes
 say and never fill the gap by guessing. The connector reads these (`bank_statement`, `card_statement`); nothing reads a PDF
 on the Worker. A card's bank amount to pay is the YAML's closing figure unless the owner typed one (`add_statement_amount`).

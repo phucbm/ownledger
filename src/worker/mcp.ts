@@ -38,7 +38,7 @@ const INSTRUCTIONS = `ownledger: the owner's personal finance ledger, kept in th
 Amounts are whole numbers in the base currency (see about). Answers are computed here; never add up raw rows yourself when a tool computes it.
 Writes: the add_/edit_/void_/set_/remove_ tools and batch only PREVIEW. Show the owner the preview (what, amounts, accounts), wait for their explicit go, then call apply with the preview_id. When apply returns cards_now (the write touched a credit card), summarize each card's state for the owner. Never invent an amount, date, account or category: ask. Call rules once before the first write. For more than ~3 transaction writes at once, use batch: one preview, one go, one commit.
 Dashboard: when the owner asks to "track", "watch" or "put on my dashboard" something, offer a widget (add_widget), using the categories and accounts from rules.
-Cards: for "which card should I use", call best_card; statements, cashback and fee waivers come from cards and card_statement. "How much more on each card" / "last day to spend": cards gives each group's room and the last safe day (statement date − the card's post margin), with the statement date and its official due date. A card purchase made after the last safe day counts on the NEXT statement (its budget, cashback and due date) until the bank confirms it: when the owner says which statement the bank put it on, set posted (the bank's posting date) with edit_transaction; never move the transaction's date for that. To set a card's cashback terms from OpenWallet, call card_terms_from_openwallet, check them with the owner, then set_card_details. The bank's own statements come as bank_statement (figures and every row, converted from the PDF on the owner's computer); there are no PDFs to read here.`;
+Cards: for "which card should I use", call best_card; statements, cashback and fee waivers come from cards and card_statement. "How much more on each card" / "last day to spend": cards gives each group's room and the last safe day (statement date − the card's post margin), with the statement date and its official due date. A card purchase made after the last safe day counts on the NEXT statement (its budget, cashback and due date) until the bank confirms it: when the owner says which statement the bank put it on, set posted (the bank's posting date) with edit_transaction; never move the transaction's date for that. Banks pay cashback by the merchant category code they record: when the owner gives it or a statement prints it, save it as mcc (never a guess); a rule's mcc decides before the category, a merchant rule before both. To set a card's cashback terms from OpenWallet, call card_terms_from_openwallet, check them with the owner, then set_card_details. The bank's own statements come as bank_statement (figures and every row, converted from the PDF on the owner's computer); there are no PDFs to read here.`;
 const CARDS_AFTER_SAVE =
   "Saved. Now give the owner one short line per card in cards_now: owed / limit, the statement's amount to pay and due date (or paid), budget left per cashback group, and the last safe day. If budget_left is \"no terms\", say so; never invent a budget.";
 const OPENWALLET_LINE = `
@@ -108,6 +108,7 @@ function compactTx(t: Transaction) {
     ...(t.tags?.length ? { tags: t.tags } : {}),
     ...(t.plan ? { plan: t.plan } : {}),
     ...(t.posted ? { posted: t.posted } : {}),
+    ...(t.mcc ? { mcc: t.mcc } : {}),
     ...(t.void ? { void: true } : {}),
     ...(t.trail?.length ? { reason: t.trail[t.trail.length - 1]!.reason } : {}),
     lines: t.lines.map((l) => [l.account ?? l.category, l.amount, ...(l.qty !== undefined ? [`${l.qty} ${l.asset ?? ""}`.trim()] : [])]),
@@ -136,6 +137,7 @@ const txFields = {
   merchant: z.string().optional().describe("where it was spent: the shop or service the owner names (Shopee, Kingfood, Grab), not the bank or the card. Reuse the spelling in rules.merchants. On an edit, an empty string clears it."),
   event: z.string().optional(),
   tags: z.array(z.string()).optional(),
+  mcc: z.string().optional().describe("the 4-digit merchant category code the bank recorded, e.g. 5411, from its statement or app; never guess it. Card cashback rules with codes match on it before the category. On an edit, an empty string clears it."),
   plan: z.string().optional().describe("plan id this pays (instalment, loan, premium)"),
   posted: z
     .string()
@@ -300,6 +302,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
         max: z.number().optional(),
         plan: z.string().optional(),
         merchant: z.string().optional().describe("only this merchant (e.g. Kingfood); the owner's aliases and accents are folded"),
+        mcc: z.string().optional().describe("only this merchant category code, e.g. 5411"),
         include_void: z.boolean().optional(),
         offset: z.number().int().optional(),
         limit: z.number().int().max(200).optional(),
@@ -383,7 +386,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
 
   server.registerTool(
     "card_statement",
-    { description: "One card statement in detail (default: the last closed one): opening, purchases, refunds, cashback, fees, payments, closing, due, paid, and its transactions. bank_statement (when the bank's statement is filed): where the bank's amount comes from, its figures, and the rows each side has that the other doesn't.", inputSchema: z.object({ account: z.string(), statement_date: z.string().optional().describe("yyyy-mm-dd") }), annotations: ro },
+    { description: "One card statement in detail (default: the last closed one): opening, purchases, refunds, cashback, fees, payments, closing, due, paid, and its transactions. bank_statement (when the bank's statement is filed): where the bank's amount comes from, its figures, and the rows each side has that the other doesn't; mcc_to_save: merchant codes the bank printed for matched purchases, to offer the owner as one batch of edits.", inputSchema: z.object({ account: z.string(), statement_date: z.string().optional().describe("yyyy-mm-dd") }), annotations: ro },
     wrap(async ({ account, statement_date }) => {
       const s = await snap();
       const all = statements(s.ledger, account, now());
@@ -424,11 +427,12 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
     "best_card",
     {
       description:
-        "Which card to use for one purchase: open cards ranked by cashback (cap left, minimum spend), then interest-free days, then limit left, each with its source. left_out lists the cards not ranked and why (status locked/inactive, not enough limit): tell the owner when one of them could matter. Cards with the owner's own cashback terms are ranked here; with OpenWallet on, cards without terms are looked up there (needs amount and merchant or kind; sends those cards' product names and banks, the purchase, and their spend and cashback this period).",
+        "Which card to use for one purchase: open cards ranked by cashback (cap left, minimum spend), then interest-free days, then limit left, each with its source. left_out lists the cards not ranked and why (status locked/inactive, not enough limit): tell the owner when one of them could matter. Cards with the owner's own cashback terms are ranked here; with OpenWallet on, cards without terms are looked up there (needs amount and merchant, kind or mcc; sends those cards' product names and banks, the purchase with a code only if you gave one, and their spend and cashback this period).",
       inputSchema: z.object({
         category: z.string().optional().describe("the owner's category path, e.g. food/groceries: picks the rate from the owner's terms, adds the budget left"),
         amount: z.number().int().positive().optional().describe("the purchase, whole base-currency units"),
         merchant: z.string().optional().describe("OpenWallet: where, e.g. Shopee, Co.opmart, Grab"),
+        mcc: z.string().optional().describe("the 4-digit merchant category code, only when the owner gives it; else the code last recorded at the merchant is used, and the reply says so"),
         kind: z.string().optional().describe("OpenWallet: what kind when no merchant, e.g. groceries, dining, fuel, travel"),
         date: z.string().optional().describe("yyyy-mm-dd, default today"),
         accounts: z.array(z.string()).optional().describe("only these card account ids"),
@@ -678,12 +682,13 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
           base: z.number().min(0).max(100).optional(),
           rules: z.array(z.object({
             categories: z.array(z.string()).optional(),
-            merchants: z.array(z.string()).optional().describe("words looked for in the merchant and note, e.g. [shopee, lazada]; wins over categories"),
+            merchants: z.array(z.string()).optional().describe("words looked for in the merchant and note, e.g. [shopee, lazada]; wins over mcc and categories"),
+            mcc: z.array(z.string().regex(/^\d{4}$/)).optional().describe("4-digit merchant category codes the bank pays on, e.g. [5411, 5499]: decide before categories when the transaction has a code"),
             rate: z.number().min(0).max(100),
             cap: z.number().int().positive().optional().describe("the most this rule pays per statement"),
             in_store: z.boolean().optional().describe("the bank pays it only for in-store payments"),
             label: z.string().optional(),
-          })).optional().describe("replaces the card's rules; each needs categories or merchants"),
+          })).optional().describe("replaces the card's rules; each needs categories, merchants or mcc"),
           post_margin_days: z.number().int().min(0).max(10).optional().describe("days before the statement date too late to be sure a purchase lands on it (default 3)"),
           payout: z.enum(["auto", "points"]).optional().describe("auto: the bank pays it; points: a balance cashed in by hand"),
           redeem_min: z.number().int().positive().optional().describe("points: cash in only from this balance"),

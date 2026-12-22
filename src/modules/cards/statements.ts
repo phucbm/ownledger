@@ -4,6 +4,7 @@ import { addDays, addMonths, dayIn, daysBetween, monthStart, parts } from "../..
 import type { Account, Category, ISODate, Ledger, Plan, Transaction } from "../../engine/types.js";
 import { dueDates } from "../loans/engine.js";
 import { isOpen } from "../util.js";
+import { mccOf } from "../../engine/merchants.js";
 import { fold } from "../../engine/reports.js";
 import { bankAmountOf, bankStatementFor } from "./bank-statements.js";
 import { CARDS_FILE, cardsData, recordFor, termsOf, type CardRecord, type CardTerms, type CashbackRule, type CashbackTerms } from "./terms.js";
@@ -330,6 +331,7 @@ export interface CashbackGroup {
   label: string;
   categories: string[];
   merchants: string[];
+  mcc: string[];
   rate: number | null;
   spend: number;
   earned: number; // before the minimum and the global cap, after the rule's cap
@@ -372,13 +374,18 @@ export interface CashbackPeriod {
 /** Folded words of a transaction a merchant rule looks in. */
 const merchantText = (x: Transaction) => fold(`${x.merchant ?? ""} ${x.note ?? ""}`);
 
-function ruleFor(cb: CashbackTerms, category: string, text?: string): CashbackRule | null {
+/**
+ * The rule that pays: by merchant words, then by the bank's code, then by the owner's category. With a code, a rule that lists
+ * codes pays only on those (never on its categories); rules without codes still match by category.
+ */
+function ruleFor(cb: CashbackTerms, category: string, text?: string, mcc?: string | null): CashbackRule | null {
   if (text) for (const r of cb.rules) if (r.merchants.some((m) => text.includes(fold(m)))) return r;
-  for (const r of cb.rules) if (r.categories.some((c) => category === c || category.startsWith(c + "/"))) return r;
+  if (mcc) for (const r of cb.rules) if (r.mcc.includes(mcc)) return r;
+  for (const r of cb.rules) if (!(mcc && r.mcc.length) && r.categories.some((c) => category === c || category.startsWith(c + "/"))) return r;
   return null;
 }
 
-const ruleLabel = (r: CashbackRule) => r.label ?? [...r.categories, ...r.merchants].join(", ");
+const ruleLabel = (r: CashbackRule) => r.label ?? ([...r.categories, ...r.merchants].join(", ") || `MCC ${r.mcc.join(", ")}`);
 
 /** The statement date the open period will close on (the first one after asOf). */
 export function openClose(asOf: ISODate, sd: number): ISODate {
@@ -437,7 +444,7 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
       const text = hasMerchantRules ? merchantText(x) : undefined;
       for (const ln of x.lines) {
         if (!ln.category || isSystemCategory(ln.category) || cats.get(ln.category)?.kind === "income") continue;
-        const rule = ruleFor(cb, ln.category, text);
+        const rule = ruleFor(cb, ln.category, text, mccOf(x));
         const key = rule ? String(cb.rules.indexOf(rule)) : "base";
         const g = groups.get(key) ?? { rule, spend: 0, categories: new Set<string>() };
         g.spend += ln.amount;
@@ -468,6 +475,7 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
         label: g.rule ? ruleLabel(g.rule) : "other",
         categories: g.rule ? (g.rule.categories.length ? g.rule.categories : [...g.categories]) : [...g.categories],
         merchants: g.rule?.merchants ?? [],
+        mcc: g.rule?.mcc ?? [],
         rate,
         spend: g.spend,
         earned: Math.round(earned),
@@ -663,7 +671,7 @@ export function bestCardLeftOut(l: Ledger, q: { amount?: number; date: ISODate; 
   return out;
 }
 
-export function bestCard(l: Ledger, q: { category: string; amount?: number; date: ISODate; merchant?: string }): BestCard[] {
+export function bestCard(l: Ledger, q: { category: string; amount?: number; date: ISODate; merchant?: string; mcc?: string }): BestCard[] {
   const amount = q.amount ?? 0;
   const owed = holdingsAt(l, q.date);
   const text = q.merchant ? fold(q.merchant) : undefined;
@@ -672,7 +680,7 @@ export function bestCard(l: Ledger, q: { category: string; amount?: number; date
   for (const { a, rec } of candidates) {
     const t = termsOf(a, rec);
     const cb = t.cashback;
-    const rule = cb ? ruleFor(cb, q.category, text) : null;
+    const rule = cb ? ruleFor(cb, q.category, text, q.mcc) : null;
     const rate = cb ? (rule ? rule.rate : cb.base) : null;
     let capLeft: number | null = null;
     let minShort = 0;
@@ -696,7 +704,7 @@ export function bestCard(l: Ledger, q: { category: string; amount?: number; date
     const freeDays = payBy ? daysBetween(q.date, payBy) : null;
     const limitLeft = limitLeftOf(t, owed.get(a.id)?.amount);
     const bits = [
-      rate === null ? "cashback rate not set" : `${rate}%${rule && (rule.label || rule.merchants.length) ? ` on ${ruleLabel(rule)}` : ""}${capLeft !== null ? ` (cap left ${capLeft})` : ""}`,
+      rate === null ? "cashback rate not set" : `${rate}%${rule && (rule.label || rule.merchants.length || (q.mcc && rule.mcc.includes(q.mcc))) ? ` on ${ruleLabel(rule)}` : ""}${capLeft !== null ? ` (cap left ${capLeft})` : ""}`,
       ...(rule?.inStore ? ["in store only, not online"] : []),
       ...(minShort > 0 ? [`spend ${minShort} more for the minimum`] : []),
       ...(nextPeriod ? [`after ${safeUntil}: counts on the next statement`] : safeUntil ? [`last safe day ${safeUntil}`] : []),
