@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.0 (2026-12-22)
+
+- **`cards` and `best_card` agree on which cards can be used** (#9): `cards` shows each card's `status`, with `not_usable`
+  saying why a card is left out. `best_card` lists the cards it didn't rank in `left_out`, each with the reason (status
+  locked, inactive or cancelled in `data/cards.yaml`, or not enough limit left), and says when a card marked unusable has
+  spending this period, so its status may be out of date. Asking about such a card by id gives the reason, not an error.
+
 ## 2.8.4 (2026-12-21)
 
 - **Foreign-amount memo lines** (Sacombank prints "EUR 99.00+" on its own dated line under a foreign purchase): an amount

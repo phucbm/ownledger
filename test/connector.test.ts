@@ -191,6 +191,15 @@ describe("connector: pool and cards", () => {
     expect(p.transactions[0].lines).toEqual([["cash", -50000], ["food/cafe", 50000]]);
   });
 
+  it("best_card and cards say why a card is left out (#9)", async () => {
+    const w = world({ ...base, "data/cards.yaml": "- {id: c, kind: credit, account: card, status: locked}\n" });
+    const left_out = [{ account: "card", name: "Card", why: "status locked in data/cards.yaml" }];
+    expect(await w.call("best_card", { category: "food", amount: 1000, date: "2026-11-10" })).toMatchObject({ cards: [], left_out });
+    expect(await w.call("best_card", { accounts: ["card"], date: "2026-11-10" })).toMatchObject({ cards: [], left_out });
+    await expect(w.call("best_card", { accounts: ["cash"] })).rejects.toThrow(/not a credit card/);
+    expect((await w.call("cards", { date: "2026-11-10" }))[0]).toMatchObject({ status: "locked", not_usable: "status locked in data/cards.yaml" });
+  });
+
   it("set_card_details previews a details change; best_card answers", async () => {
     const w = world();
     const p = await w.call("set_card_details", { account: "card", limit: 20000000, cashback: { base: 1, rules: [{ categories: ["food"], rate: 5 }] } });

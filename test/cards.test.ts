@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyChange, cards, checkFiles, type FileMap, type Transaction } from "../src/engine/index.js";
-import { bestCard, cashback, cardValues, feeWaiver, interestFreeUntil, statements } from "../src/modules/cards/statements.js";
+import { bestCard, bestCardLeftOut, cashback, cardValues, feeWaiver, interestFreeUntil, statements } from "../src/modules/cards/statements.js";
 import { cardList } from "../src/modules/cards/index.js";
 import { mergeNameCodes, parseCardName, termsOf } from "../src/modules/cards/terms.js";
 import { attention } from "../src/engine/attention.js";
@@ -210,6 +210,35 @@ describe("which card", () => {
     const shop = bestCard(L, { category: "shopping", amount: 100000, date: "2026-01-10" });
     expect(shop.map((b) => b.account).slice(0, 2)).toEqual(["debit", "cb"]); // debit card 2% on shopping, then 0.5% base
     expect(shop.find((b) => b.account === "end")!.rate).toBeNull(); // no terms: ranked after the known rates
+  });
+});
+
+describe("cards left out of the ranking (#9)", () => {
+  const status = (st: string): FileMap => ({ "data/cards.yaml": files["data/cards.yaml"]!.replace("status: active", `status: ${st}`) });
+  const q = { category: "food/groceries", amount: 100000, date: "2026-01-10" };
+
+  it("says why, and cardList agrees", () => {
+    for (const st of ["inactive", "locked", "cancelled"]) {
+      const L = ledger([], status(st));
+      expect(bestCard(L, q).some((b) => b.account === "cb")).toBe(false);
+      expect(bestCardLeftOut(L, q)).toEqual([{ account: "cb", name: "Cashback Card", why: `status ${st} in data/cards.yaml` }]);
+      expect(cardList(L, q.date).find((c) => c.account === "cb")).toMatchObject({ status: st, blocked: `status ${st} in data/cards.yaml` });
+    }
+    const ok = ledger([]);
+    expect(bestCardLeftOut(ok, q)).toEqual([]);
+    expect(cardList(ok, q.date).every((c) => c.blocked === null)).toBe(true);
+  });
+
+  it("points out a status that spending contradicts, and a limit that is too low", () => {
+    const L = ledger([buy("2026-01-09", "cb", 200000)], status("inactive"));
+    expect(bestCardLeftOut(L, q)[0]!.why).toMatch(/status inactive.*200000 was spent on it this period/);
+    expect(bestCardLeftOut(ledger([buy("2026-01-09", "end", 9950000)]), q)).toEqual([{ account: "end", name: "End Card", why: "not enough limit left (50000)" }]);
+  });
+
+  it("every open card is either ranked or left out", () => {
+    const L = ledger([buy("2026-01-09", "end", 9950000)], status("locked"));
+    const seen = [...bestCard(L, q), ...bestCardLeftOut(L, q)].map((x) => x.account).sort();
+    expect(seen).toEqual(["cb", "debit", "end", "plain"]);
   });
 });
 

@@ -51,6 +51,8 @@ function cardViews(l: Ledger, asOf: string, opts: { includeClosed?: boolean } = 
     .map((c) => ({
       account: c.account,
       name: c.name,
+      status: c.status,
+      ...(c.blocked ? { not_usable: c.blocked } : {}),
       owed: c.owed,
       limit: c.limit ?? (c.limitAtLeast ? `at least ${c.limitAtLeast} (most ever owed; limit not set)` : null),
       last_statement: c.last ? { date: c.last.close, amount_due: c.last.amountDue, paid: c.last.paid, to_pay: c.last.toPay, due: c.last.due, status: c.last.status, ...(c.last.bank !== null ? { bank: c.last.bank, bank_source: c.last.bankSource, diff: c.last.bankDiff } : {}) } : null,
@@ -374,7 +376,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
     }),
   );
 
-  server.registerTool("cards", { description: "Credit cards: owed, limit, last statement (to pay, due, paid or not), cashback this period (groups with earned / cap / room = more spend still paid for, the last safe day to spend so it lands on this statement), points held, this statement period (spent by category, refunds, cashback booked), product name, annual fee waiver, terms still missing.", inputSchema: z.object({ date: z.string().optional(), include_closed: z.boolean().optional() }), annotations: ro }, wrap(async ({ date, include_closed }) => {
+  server.registerTool("cards", { description: "Credit cards: status (not_usable says why best_card leaves a card out), owed, limit, last statement (to pay, due, paid or not), cashback this period (groups with earned / cap / room = more spend still paid for, the last safe day to spend so it lands on this statement), points held, this statement period (spent by category, refunds, cashback booked), product name, annual fee waiver, terms still missing.", inputSchema: z.object({ date: z.string().optional(), include_closed: z.boolean().optional() }), annotations: ro }, wrap(async ({ date, include_closed }) => {
     const s = await snap();
     return cardViews(s.ledger, date ?? now(), { includeClosed: include_closed });
   }));
@@ -422,7 +424,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
     "best_card",
     {
       description:
-        "Which card to use for one purchase: open cards ranked by cashback (cap left, minimum spend), then interest-free days, then limit left, each with its source. Cards with the owner's own cashback terms are ranked here; with OpenWallet on, cards without terms are looked up there (needs amount and merchant or kind; sends those cards' product names and banks, the purchase, and their spend and cashback this period).",
+        "Which card to use for one purchase: open cards ranked by cashback (cap left, minimum spend), then interest-free days, then limit left, each with its source. left_out lists the cards not ranked and why (status locked/inactive, not enough limit): tell the owner when one of them could matter. Cards with the owner's own cashback terms are ranked here; with OpenWallet on, cards without terms are looked up there (needs amount and merchant or kind; sends those cards' product names and banks, the purchase, and their spend and cashback this period).",
       inputSchema: z.object({
         category: z.string().optional().describe("the owner's category path, e.g. food/groceries: picks the rate from the owner's terms, adds the budget left"),
         amount: z.number().int().positive().optional().describe("the purchase, whole base-currency units"),

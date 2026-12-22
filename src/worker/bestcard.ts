@@ -3,7 +3,7 @@
 // when the owner turned it on (an outside source): those cards are looked up each time by their product name
 // (details.product, or the account name) and bank, and nothing OpenWallet returns is stored.
 import { budgets, cards, fold, type CardStatus, type ISODate, type Ledger } from "../engine/index.js";
-import { bestCard as localBestCard, type BestCard as LocalRow } from "../modules/cards/statements.js";
+import { bestCard as localBestCard, bestCardLeftOut, type BestCard as LocalRow } from "../modules/cards/statements.js";
 import { recordFor, termsOf } from "../modules/cards/terms.js";
 import type { OpenWallet } from "./openwallet.js";
 
@@ -153,13 +153,14 @@ export async function bestCard(l: Ledger, asOf: ISODate, ow: OpenWallet | null, 
   const date = input.date ?? asOf;
   const amount = input.amount ?? 0;
   let local: LocalRow[] = localBestCard(l, { category: input.category ?? "", amount, date, merchant: input.merchant });
+  const leftOut = bestCardLeftOut(l, { amount, date, accounts: input.accounts });
   if (input.accounts?.length) {
-    const known = new Set(local.map((r) => r.account));
+    const known = new Set([...local, ...leftOut].map((r) => r.account));
     const unknown = input.accounts.filter((a) => !known.has(a));
-    if (unknown.length) throw new Error(`not a card that can be used: ${unknown.join(", ")}`);
+    if (unknown.length) throw new Error(`not a credit card, or a debit card with cashback: ${unknown.join(", ")}`);
     local = local.filter((r) => input.accounts!.includes(r.account));
   }
-  if (!local.length) throw new Error("No open card to use (closed, cancelled or locked cards are left out, and cards without enough limit left).");
+  if (!local.length && !leftOut.length) throw new Error("No open card to use.");
 
   const hasTerms = (id: string) => {
     const a = l.accounts.find((x) => x.id === id)!;
@@ -197,6 +198,7 @@ export async function bestCard(l: Ledger, asOf: ISODate, ow: OpenWallet | null, 
   return {
     purchase: { amount: input.amount ?? null, date, category: input.category ?? null, merchant: input.merchant ?? null, kind: input.kind ?? null },
     cards: rows.slice(0, 10),
+    ...(leftOut.length ? { left_out: leftOut } : {}),
     ...(fromOw?.notMatched.length ? { not_matched: fromOw.notMatched } : {}),
     ...(input.category ? { budget: budgetFor(l, asOf, input.category) } : {}),
     assumptions,
