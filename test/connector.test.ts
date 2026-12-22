@@ -4,7 +4,7 @@ import { parse as parseYaml } from "yaml";
 import { describe, expect, it } from "vitest";
 import type { FileMap } from "../src/engine/load.js";
 import { api } from "../src/worker/api.js";
-import type { Env } from "../src/worker/env.js";
+import type { Env, Props } from "../src/worker/env.js";
 import { buildServer } from "../src/worker/mcp.js";
 import type { DataSource } from "../src/worker/store.js";
 
@@ -19,7 +19,7 @@ const base: FileMap = {
   "data/dashboards/someone-else.yaml": "version: 1\nwidgets:\n  - { id: x, type: pace, x: 0, y: 0, w: 6, h: 4 }\n",
 };
 
-function world(files: FileMap = { ...base }, blobs: Record<string, Uint8Array> = {}, envOver: Partial<Env> = {}) {
+function world(files: FileMap = { ...base }, blobs: Record<string, Uint8Array> = {}, envOver: Partial<Env> = {}, props: Props = { login: "phuc" }) {
   const state = { files: { ...files }, commits: [] as { message: string; paths: string[] }[] };
   const sha = () => createHash("sha1").update(JSON.stringify(Object.entries(state.files).sort())).digest("hex");
   const src: DataSource = {
@@ -49,7 +49,7 @@ function world(files: FileMap = { ...base }, blobs: Record<string, Uint8Array> =
   } as unknown as Env;
   let id = 0;
   const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const handler = createMcpHandler(() => buildServer(env, { login: "phuc" }, src));
+    const handler = createMcpHandler(() => buildServer(env, props, src));
     const res = await handler.fetch(new Request("http://localhost/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } }) }));
     const text = await res.text();
     const msg = text.startsWith("{") ? JSON.parse(text) : JSON.parse(text.split("\n").find((l) => l.startsWith("data:"))!.slice(5));
@@ -93,6 +93,13 @@ describe("connector: AI-built widgets", () => {
     const r = await w.call("remove_widget", { id: "ca-phe-moi-tuan" });
     await w.call("apply", { preview_id: r.preview_id });
     expect((parseYaml(w.state.files["data/dashboards/phuc.yaml"]!) as { widgets: unknown[] }).widgets).toHaveLength(4);
+  });
+
+  it("a write through a program's key is recorded under its name, on the owner's dashboard", async () => {
+    const w = world(undefined, {}, {}, { login: "phuc", machine: "hub", client: "Hub" });
+    const p = await w.call("add_widget", { type: "chart", title: "Cafe", query: { metric: "spending", period: "last-3-months", by: "week" }, chart: "bar" });
+    await w.call("apply", { preview_id: p.preview_id });
+    expect(w.state.commits).toEqual([{ message: "Dashboard: add widget Cafe (Hub)", paths: ["data/dashboards/phuc.yaml"] }]);
   });
 
   it("a widget with a bad query is refused at preview", async () => {

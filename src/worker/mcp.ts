@@ -161,6 +161,8 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
   const ow = deps.openwallet !== undefined ? deps.openwallet : env.OPENWALLET_URL ? openWalletClient(env.OPENWALLET_URL) : null;
   const server = new McpServer({ name: "ownledger", version: VERSION }, { instructions: INSTRUCTIONS + (ow ? OPENWALLET_LINE : "") });
   const tz = env.TIMEZONE || "Asia/Ho_Chi_Minh";
+  /** Who a commit names: the person, or the program whose key called. */
+  const by = props.machine ? (props.client ?? props.machine) : props.login;
   const now = () => todayIn(tz);
   const snap = () => snapshot(env, src);
   const ro = { readOnlyHint: true, openWorldHint: false } as const;
@@ -221,7 +223,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
       commit: s.sha.slice(0, 12),
       base: s.ledger.meta.base,
       locale: s.ledger.meta.locale,
-      signed_in: props.login,
+      signed_in: props.machine ? `${props.client} (a key of this Worker, not a person)` : props.login,
       today: now(),
       accounts: s.ledger.accounts.length,
       transactions: s.ledger.transactions.filter((t) => !t.void).length,
@@ -804,7 +806,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
       const widget: Widget = { id: wid, type, x: 0, y, w: w ?? 6, h: h ?? 3, ...(title ? { title } : {}), ...(query ? { query: query as SeriesQuery, chart: chart ?? "bar" } : {}), ...(account ? { account } : {}), ...(period ? { period } : {}), by_ai: true };
       const next: Dashboard = { ...d, widgets: [...d.widgets, widget] };
       const shows = query ? await firstNumbers(query as SeriesQuery) : undefined;
-      return { ...(await preview(saveLayout(next, `Dashboard: add widget ${title ?? type} (${props.login})`))), widget, ...(shows ? { shows } : {}) };
+      return { ...(await preview(saveLayout(next, `Dashboard: add widget ${title ?? type} (${by})`))), widget, ...(shows ? { shows } : {}) };
     }),
   );
 
@@ -819,7 +821,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
       if (changed.x + changed.w > GRID_COLS) changed.x = GRID_COLS - changed.w;
       const next: Dashboard = { ...d, widgets: d.widgets.map((x) => (x.id === id ? changed : x)) };
       const shows = changed.query ? await firstNumbers(changed.query) : undefined;
-      return { ...(await preview(saveLayout(next, `Dashboard: edit widget ${id} (${props.login})`))), widget: changed, ...(shows ? { shows } : {}) };
+      return { ...(await preview(saveLayout(next, `Dashboard: edit widget ${id} (${by})`))), widget: changed, ...(shows ? { shows } : {}) };
     }),
   );
 
@@ -829,7 +831,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
     wrap(async ({ id }) => {
       const { d } = await myDashboard();
       if (!d.widgets.some((x) => x.id === id)) throw new A.ActionError(`no widget ${id} (ids: ${d.widgets.map((x) => x.id).join(", ")})`);
-      return preview(saveLayout({ ...d, widgets: d.widgets.filter((x) => x.id !== id) }, `Dashboard: remove widget ${id} (${props.login})`));
+      return preview(saveLayout({ ...d, widgets: d.widgets.filter((x) => x.id !== id) }, `Dashboard: remove widget ${id} (${by})`));
     }),
   );
 

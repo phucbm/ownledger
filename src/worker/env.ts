@@ -20,6 +20,8 @@ export interface Env {
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
   COOKIE_SECRET: string;
+  /** Optional: keys for programs, see worker/machine.ts. Unset = off. */
+  MACHINE_KEYS?: string;
   // `ownledger dev` only
   DEV_DATA_URL?: string;
   DEV_LOGIN?: string;
@@ -27,6 +29,8 @@ export interface Env {
 
 export interface Props {
   login: string;
+  /** Set when a key from MACHINE_KEYS called, not a person; `login` then only says whose dashboard it sees. */
+  machine?: string;
   /** The connected app's name (from its OAuth registration), recorded on writes. Missing on tokens issued before 1.1.0. */
   client?: string;
 }

@@ -30,6 +30,7 @@ Then add the connector:
 
 - **Claude:** Settings → Connectors → Add custom connector → `https://<name>.<you>.workers.dev/mcp` → Connect → Allow → sign in with GitHub.
 - **ChatGPT:** custom MCP connectors with OAuth work on plans that offer them (OpenAI's docs differ on which plans allow write tools; Business/Enterprise/Edu do). Add the same URL under Apps & Connectors.
+- **A program of your own** (no sign-in): set the secret `MACHINE_KEYS` to `{"<name>": {"sha256": "<hex of a long random key>", "scopes": ["ledger"]}}` (`wrangler secret put MACHINE_KEYS`); it sends `Authorization: Bearer <key>` to `/mcp` and its writes are recorded under `<name>`. Off unless the secret is set.
 
 The dashboard is at `https://<name>.<you>.workers.dev/` (same GitHub sign-in). It can be installed as an app on your phone.
 

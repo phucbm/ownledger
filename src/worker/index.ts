@@ -4,6 +4,7 @@ import { api } from "./api.js";
 import { authorizeGet, authorizePost, dashboardCallback, dashboardLogin, dashboardLogout, oauthCallback } from "./auth.js";
 import type { Env, Props } from "./env.js";
 import { allowed } from "./env.js";
+import { machineProps } from "./machine.js";
 import { buildServer } from "./mcp.js";
 
 /** /mcp: reached only with a valid access token; ctx.props is what sign-in stored. */
@@ -52,8 +53,12 @@ function provider(env: Env): OAuthProvider<Env> {
 let cached: { url: string; p: OAuthProvider<Env> } | null = null;
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    if (!env.PUBLIC_URL) return Promise.resolve(new Response("ownledger: PUBLIC_URL is not set (run `ownledger deploy`)", { status: 500 }));
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (!env.PUBLIC_URL) return new Response("ownledger: PUBLIC_URL is not set (run `ownledger deploy`)", { status: 500 });
+    if (env.MACHINE_KEYS && new URL(request.url).pathname === "/mcp") {
+      const props = await machineProps(env, request.headers.get("authorization"));
+      if (props) return createMcpHandler(() => buildServer(env, props)).fetch(request);
+    }
     if (!cached || cached.url !== env.PUBLIC_URL) cached = { url: env.PUBLIC_URL, p: provider(env) };
     return cached.p.fetch(request, env, ctx);
   },

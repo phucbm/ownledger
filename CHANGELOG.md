@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.0 (2026-12-22)
+
+- **A key for a program** (optional): the secret `MACHINE_KEYS`, JSON of a name to `{ "sha256": "<hex of the key>",
+  "scopes": ["ledger"] }`, lets a program of your own (a personal hub) call `/mcp` with `Authorization: Bearer <key>`
+  instead of signing in. It sees the dashboard and money pool of the first allowed login, and its writes are recorded
+  under its own name, never as a person. Without the secret nothing changes; removing the name ends the key.
+
 ## 2.9.0 (2026-12-22)
 
 - **Merchant category codes** (#10): a transaction can carry `mcc`, the 4-digit code the bank recorded (`add_transaction`,
