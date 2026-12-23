@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.10.1 (2026-12-23)
 
 - **One go per write:** when the client itself asks the owner to allow each `apply` and shows the change in plain words
   (a personal hub, for example), that prompt is their go, and the AI no longer asks the same question in the chat first.
