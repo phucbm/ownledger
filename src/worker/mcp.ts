@@ -34,9 +34,13 @@ type Result = { content: { type: "text"; text: string }[]; isError?: boolean };
 const out = (v: unknown): Result => ({ content: [{ type: "text", text: typeof v === "string" ? v : JSON.stringify(v) }] });
 const fail = (msg: string): Result => ({ content: [{ type: "text", text: msg }], isError: true });
 
+/** What counts as the owner's go, for a client that already asks them before each apply. */
+const CLIENT_GO =
+  "If the client asks the owner to allow each apply and shows them the change in plain words (amounts, accounts, date, anything assumed), that prompt is their go: when their request was clear, call apply right after the preview and don't also ask in the chat. A prompt that shows only a preview_id doesn't count.";
+
 const INSTRUCTIONS = `ownledger: the owner's personal finance ledger, kept in their private GitHub repo.
 Amounts are whole numbers in the base currency (see about). Answers are computed here; never add up raw rows yourself when a tool computes it.
-Writes: the add_/edit_/void_/set_/remove_ tools and batch only PREVIEW. Show the owner the preview (what, amounts, accounts), wait for their explicit go, then call apply with the preview_id. When apply returns cards_now (the write touched a credit card), summarize each card's state for the owner. Never invent an amount, date, account or category: ask. Call rules once before the first write. For more than ~3 transaction writes at once, use batch: one preview, one go, one commit.
+Writes: the add_/edit_/void_/set_/remove_ tools and batch only PREVIEW. Show the owner the preview (what, amounts, accounts), wait for their explicit go, then call apply with the preview_id. ${CLIENT_GO} When apply returns cards_now (the write touched a credit card), summarize each card's state for the owner. Never invent an amount, date, account or category: ask. Call rules once before the first write. For more than ~3 transaction writes at once, use batch: one preview, one go, one commit.
 Dashboard: when the owner asks to "track", "watch" or "put on my dashboard" something, offer a widget (add_widget), using the categories and accounts from rules.
 Cards: for "which card should I use", call best_card; statements, cashback and fee waivers come from cards and card_statement. "How much more on each card" / "last day to spend": cards gives each group's room and the last safe day (statement date − the card's post margin), with the statement date and its official due date. A card purchase made after the last safe day counts on the NEXT statement (its budget, cashback and due date) until the bank confirms it: when the owner says which statement the bank put it on, set posted (the bank's posting date) with edit_transaction; never move the transaction's date for that. Banks pay cashback by the merchant category code they record: when the owner gives it or a statement prints it, save it as mcc (never a guess); a rule's mcc decides before the category, a merchant rule before both. To set a card's cashback terms from OpenWallet, call card_terms_from_openwallet, check them with the owner, then set_card_details. The bank's own statements come as bank_statement (figures and every row, converted from the PDF on the owner's computer); there are no PDFs to read here.`;
 const CARDS_AFTER_SAVE =
@@ -200,7 +204,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
       ...(all.length > shown.length ? { not_shown: all.length - shown.length } : {}),
       ...(b.balanceChange ? { balance_change: b.balanceChange } : {}),
       ...(p.warnings.length ? { warnings: p.warnings.map((w) => w.message) } : {}),
-      next: "Show this to the owner. Only after their explicit go, call apply with this preview_id.",
+      next: `Show this to the owner. Only after their explicit go, call apply with this preview_id. ${CLIENT_GO}`,
     };
   };
 
@@ -238,6 +242,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
     return {
       rules: [
         "Every write: preview (add_/edit_/void_ tools) → show the owner → their explicit go → apply(preview_id).",
+        CLIENT_GO,
         "Never invent amounts, dates, accounts or categories; ask when unsure.",
         "Amounts are positive whole numbers in the base currency in the simple form; lines are signed and sum to 0.",
         "Gold, silver, funds: buying is a transfer from cash with qty (lines with asset + qty); today's price comes from the owner (add_price, per one unit of the asset's unit); selling is sell_holding (gain at average cost); gold from Tikop to physical is move_holding (same asset, at cost, no cash).",
@@ -840,7 +845,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
   server.registerTool(
     "apply",
     {
-      description: "Commit a preview, ONLY after the owner explicitly said go. Refused if the data changed since the preview.",
+      description: "Commit a preview, ONLY after the owner's explicit go: said in the chat, or given in a client prompt that shows them the change in plain words. Refused if the data changed since the preview.",
       inputSchema: z.object({ preview_id: z.string() }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

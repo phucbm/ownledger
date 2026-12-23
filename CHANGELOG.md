@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **One go per write:** when the client itself asks the owner to allow each `apply` and shows the change in plain words
+  (a personal hub, for example), that prompt is their go, and the AI no longer asks the same question in the chat first.
+  A prompt that shows only a `preview_id` doesn't count, and nothing changes for clients that don't ask.
+
 ## 2.10.0 (2026-12-22)
 
 - **A key for a program** (optional): the secret `MACHINE_KEYS`, JSON of a name to `{ "sha256": "<hex of the key>",

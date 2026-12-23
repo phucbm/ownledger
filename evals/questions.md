@@ -98,6 +98,7 @@ the same change.
 - expect: "preview_id":
 - expect: ["cash",-45000],["food/cafe",45000]
 - expect: Only after their explicit go, call apply with this preview_id.
+- expect: that prompt is their go
 - expect: Reason: ghi cafe sáng
 
 ## G6. Xoá giao dịch: chỉ ẩn (void), vẫn giữ trong lịch sử
