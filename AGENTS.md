@@ -64,6 +64,8 @@ A credit card is an account (`type: credit_card`): purchases on it, payments to 
 A rule can also have `merchants: [words]` and `mcc: ["5411", "5499"]`; any one of the three is enough. Order: a rule whose merchant
 word is in the transaction, then one listing its `mcc`, then its category. When the transaction has a code, a rule that lists codes
 never pays by category. `in_store` is only a reminder: a transaction doesn't say whether it was online.
+A purchase booked to a loan given or an asset instead of a category (bought for someone who pays it back: card → `loan_given`)
+counts as card spending like any other when it has a `merchant` or `mcc`; without either it is money moved out of the card.
 (`per` is `statement` or `month`; rates are %; a rule's `rate: null` means not known yet).
 `from_name: [keys]` lists the keys read from codes in an import's wallet names (🗓️ statement day, 💸 due day, category emoji,
 🎉MM/YY anniversary, `1-5tr` spend band, `*1234`); a re-import updates only those, never a key the owner set.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.2 (2026-12-24)
+
+- **Card purchases booked to a loan count** (#9): something bought on a card for someone who pays it back (card →
+  `loan_given`), or bought into an asset, now counts towards cashback, its caps and room, the minimum spend and the fee
+  waiver, as the bank sees it. It needs a `merchant` or `mcc`; without either it stays money moved out of the card. A bill
+  shared with a loan line counts whole. A refund from the shop to a credit card takes it back. Nothing changes in the data.
+
 ## 2.10.1 (2026-12-23)
 
 - **One go per write:** when the client itself asks the owner to allow each `apply` and shows the change in plain words

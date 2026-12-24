@@ -409,7 +409,7 @@ export function buildServer(env: Env, props: Props, src: DataSource = sourceFor(
         const on = post > st.close ? "next statement" : post < st.from ? "earlier statement" : "this statement";
         return { counts_on: on, ...(t.posted ? {} : { why: "after the last safe day; set posted when the bank shows its date" }) };
       };
-      return { statement: st, bank_statement: bankStatementView(s.ledger, account, st, now()), transactions: txs.map((t) => ({ ...compactTx(t), kind: lineKind(t, account, map)?.kind, ...where(t) })), cashback: cashback(s.ledger, account, now()).find((p) => p.close === st.close) ?? null };
+      return { statement: st, bank_statement: bankStatementView(s.ledger, account, st, now()), transactions: txs.map((t) => ({ ...compactTx(t), kind: lineKind(s.ledger, t, account, map)?.kind, ...where(t) })), cashback: cashback(s.ledger, account, now()).find((p) => p.close === st.close) ?? null };
     }),
   );
 

@@ -154,7 +154,7 @@ export function reconcile(l: Ledger, account: string, filed: FiledStatement[], a
   for (const { s, r } of pairs) {
     if (!s.mcc || tries.get(s) !== 1 || tries.get(r) !== 1) continue;
     const t = byId.get(r.id)!;
-    const kind = lineKind(t, account, cats)?.kind;
+    const kind = lineKind(l, t, account, cats)?.kind;
     const was = mccOf(t);
     if ((kind !== "purchase" && kind !== "refund") || was === s.mcc) continue;
     codes.push({ statement: ref(s), ledger: plainL(r), mcc: s.mcc, was, hint: { op: "edit", id: r.id, mcc: s.mcc } });
