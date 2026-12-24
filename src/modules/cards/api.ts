@@ -81,7 +81,7 @@ export function cardsApi(path: string, c: ModuleApiCtx): ModuleApiResult | Promi
       .map((t) => {
         const post = postOf(t);
         const moved = post === t.date ? null : post > st.close ? "next" : post < st.from ? "earlier" : "here";
-        return { ...t, kind: lineKind(t, a.id, map)?.kind ?? null, ...(moved ? { moved, post } : {}) };
+        return { ...t, kind: lineKind(L, t, a.id, map)?.kind ?? null, ...(moved ? { moved, post } : {}) };
       })
       .reverse();
     // the bank's own rows, converted from the PDF (imports/statements/<account>/<YYYY-MM>.yaml)

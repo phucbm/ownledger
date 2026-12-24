@@ -127,7 +127,7 @@ export function postDateFor(l: Ledger, account: string): (x: Transaction) => ISO
   if (!a || a.type !== "credit_card") return (x) => x.date;
   const t = termsOf(a, recordFor(l, account));
   const { map: cats } = flattenCategories(l.categories);
-  return (x) => postDate(x, lineKind(x, account, cats)?.kind, t);
+  return (x) => postDate(x, lineKind(l, x, account, cats)?.kind, t);
 }
 
 /* ------------------------------------------------------------------ what a card line is */
@@ -137,21 +137,44 @@ export type LineKind = "purchase" | "fee" | "charge" | "payment" | "refund" | "c
 const FEE_TOP = new Set(["bank-fees"]);
 const ANNUAL_FEE_RE = /thường niên|thuong nien|phí năm|annual fee|ptn\b/i;
 
-/** What one transaction does to a card account (by its card lines and the other lines). */
-export function lineKind(t: Transaction, account: string, cats: Map<string, Category>): { kind: LineKind; amount: number } | null {
+/** Accounts that hold or owe the owner's money: moving money between them is a transfer, never something bought. */
+const MONEY_TYPES = new Set(["cash", "bank", "ewallet", "credit_card", "bnpl", "deposit", "savings_goal", "loan_taken"]);
+
+const accountTypes = new WeakMap<Ledger, Map<string, string>>();
+function typeOf(l: Ledger, account: string): string | undefined {
+  let m = accountTypes.get(l);
+  if (!m) accountTypes.set(l, (m = new Map(l.accounts.map((a) => [a.id, a.type]))));
+  return m.get(account);
+}
+
+/** The sum of a transaction's lines on accounts something can be bought into (a loan given, gold, a fund…), not on `account`. */
+function boughtInto(l: Ledger, t: Transaction, account: string): number {
+  let s = 0;
+  for (const ln of t.lines) if (ln.account && ln.account !== account && !MONEY_TYPES.has(typeOf(l, ln.account) ?? "")) s += ln.amount;
+  return s;
+}
+
+/**
+ * What one transaction does to a card account (by its card lines and the other lines). A shop's debit is a purchase whatever
+ * the other side is booked to: with no category, a `merchant` or `mcc` tells a purchase (made for someone who pays it back,
+ * gold…) from money moved out. The same way back is a refund, on a credit card only: into a bank account it is more likely the
+ * loan being repaid.
+ */
+export function lineKind(l: Ledger, t: Transaction, account: string, cats: Map<string, Category>): { kind: LineKind; amount: number } | null {
   let amount = 0;
   for (const ln of t.lines) if (ln.account === account) amount += ln.amount;
   if (!amount) return null;
   const catLines = t.lines.filter((ln) => ln.category != null);
   const real = catLines.filter((ln) => !isSystemCategory(ln.category!));
   if (catLines.length && !real.length) return { kind: "adjust", amount };
+  const atShop = !real.length && Boolean(t.merchant?.trim() || mccOf(t));
   if (amount < 0) {
     if (real.some((ln) => FEE_TOP.has(topOf(ln.category!)))) return { kind: "fee", amount: -amount };
-    if (real.length) return { kind: "purchase", amount: -amount };
+    if (real.length || (atShop && boughtInto(l, t, account) > 0)) return { kind: "purchase", amount: -amount };
     return { kind: "charge", amount: -amount }; // money moved out of the card to another account (cash advance, transfer)
   }
   if (real.some((ln) => topOf(ln.category!) === "cashback" || (cats.get(ln.category!)?.kind === "income"))) return { kind: "cashback", amount };
-  if (real.length) return { kind: "refund", amount };
+  if (real.length || (atShop && typeOf(l, account) === "credit_card" && boughtInto(l, t, account) < 0)) return { kind: "refund", amount };
   return { kind: "payment", amount };
 }
 
@@ -170,7 +193,7 @@ export interface Statement {
   refunds: number;
   cashback: number;
   fees: number;
-  charges: number; // moves out of the card (cash advance, transfers)
+  charges: number; // moves out of the card (cash advance, transfers), not purchases booked to a loan or an asset
   payments: number; // payments made during this period (they pay the statement before)
   adjust: number;
   /** purchases less refunds made in this period that count on a later statement: after its last safe day, or by the bank's posted date */
@@ -246,7 +269,7 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
   const postOf = new Map<Transaction, ISODate>();
   const moved: { x: Transaction; post: ISODate; amount: number }[] = [];
   for (const x of txs) {
-    const k = lineKind(x, account, cats);
+    const k = lineKind(l, x, account, cats);
     kindOf.set(x, k);
     const post = postDate(x, k?.kind, t);
     postOf.set(x, post);
@@ -305,7 +328,7 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
       const until = nextCloseT(p.close, t) < asOf ? nextCloseT(p.close, t) : asOf;
       for (const x of txs) {
         if (x.date <= p.close || x.date > until) continue;
-        const k = lineKind(x, account, cats);
+        const k = lineKind(l, x, account, cats);
         if (k?.kind !== "payment") continue;
         s.paid += k.amount;
         if (s.due && x.date <= s.due) s.paidByDue += k.amount;
@@ -378,10 +401,10 @@ const merchantText = (x: Transaction) => fold(`${x.merchant ?? ""} ${x.note ?? "
  * The rule that pays: by merchant words, then by the bank's code, then by the owner's category. With a code, a rule that lists
  * codes pays only on those (never on its categories); rules without codes still match by category.
  */
-function ruleFor(cb: CashbackTerms, category: string, text?: string, mcc?: string | null): CashbackRule | null {
+function ruleFor(cb: CashbackTerms, category: string | undefined, text?: string, mcc?: string | null): CashbackRule | null {
   if (text) for (const r of cb.rules) if (r.merchants.some((m) => text.includes(fold(m)))) return r;
   if (mcc) for (const r of cb.rules) if (r.mcc.includes(mcc)) return r;
-  for (const r of cb.rules) if (!(mcc && r.mcc.length) && r.categories.some((c) => category === c || category.startsWith(c + "/"))) return r;
+  if (category) for (const r of cb.rules) if (!(mcc && r.mcc.length) && r.categories.some((c) => category === c || category.startsWith(c + "/"))) return r;
   return null;
 }
 
@@ -402,11 +425,11 @@ function cyclesFor(t: CardTerms, asOf: ISODate, from: ISODate): { from: ISODate;
 }
 
 /** Cashback rows booked for this card in [from, to]: on the card, or elsewhere carrying card: <account>. */
-function cashbackIn(txs: Transaction[], account: string, cats: Map<string, Category>, from: ISODate, to: ISODate): { date: ISODate; amount: number }[] {
+function cashbackIn(l: Ledger, txs: Transaction[], account: string, cats: Map<string, Category>, from: ISODate, to: ISODate): { date: ISODate; amount: number }[] {
   const out: { date: ISODate; amount: number }[] = [];
   for (const x of txs) {
     if (x.date < from || x.date > to) continue;
-    const k = lineKind(x, account, cats);
+    const k = lineKind(l, x, account, cats);
     let a = 0;
     if (k?.kind === "cashback") a = k.amount;
     else if (x.card === account && !x.lines.some((ln) => ln.account === account)) {
@@ -437,21 +460,34 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
     let spend = 0;
     for (const x of txs) {
       if (x.date > asOf) continue;
-      const k = lineKind(x, account, cats);
+      const k = lineKind(l, x, account, cats);
       if (!k || (k.kind !== "purchase" && k.kind !== "refund")) continue;
       const post = credit ? postDate(x, k.kind, t) : x.date; // the bank counts spend on the statement it posts on
       if (post < p.from || post > p.close) continue;
       const text = hasMerchantRules ? merchantText(x) : undefined;
-      for (const ln of x.lines) {
-        if (!ln.category || isSystemCategory(ln.category) || cats.get(ln.category)?.kind === "income") continue;
-        const rule = ruleFor(cb, ln.category, text, mccOf(x));
+      const count = (amount: number, category: string | undefined) => {
+        const rule = ruleFor(cb, category, text, mccOf(x));
         const key = rule ? String(cb.rules.indexOf(rule)) : "base";
         const g = groups.get(key) ?? { rule, spend: 0, categories: new Set<string>() };
-        g.spend += ln.amount;
-        g.categories.add(ln.category);
+        g.spend += amount;
+        if (category) g.categories.add(category);
         groups.set(key, g);
-        spend += ln.amount;
+        spend += amount;
+      };
+      const sign = k.kind === "purchase" ? 1 : -1;
+      let rest = k.amount; // of the card's amount, what no category line covers
+      let shop: string | undefined;
+      for (const ln of x.lines) {
+        if (!ln.category || isSystemCategory(ln.category) || cats.get(ln.category)?.kind === "income") continue;
+        count(ln.amount, ln.category);
+        rest -= sign * ln.amount;
+        shop ??= ln.category;
       }
+      // the rest of a shop's debit, whatever it is booked to (a loan, an asset, friends' shares paid back in cash): the bank saw
+      // one purchase, so it goes by the shop, or by the category beside it. With no shop named, only loans and assets count.
+      const whole = k.kind === "purchase" && Boolean(x.merchant?.trim() || mccOf(x));
+      const other = whole ? rest : Math.min(rest, sign * boughtInto(l, x, account));
+      if (other > 0) count(sign * other, shop);
     }
     // every rule shows in the open period, spent on or not, so its room is known
     if (p.open) cb.rules.forEach((r, i) => { if (!groups.has(String(i))) groups.set(String(i), { rule: r, spend: 0, categories: new Set() }); });
@@ -505,7 +541,7 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
     }
     const payBy = cb.paid_on.kind === "next_statement" ? nextCloseT(p.open ? closeOnOrAfterT(p.close, t) : p.close, t) : addDays(p.close, cb.paid_on.days);
     const winFrom = p.open ? payBy : addDays(p.close, 1);
-    const received = p.open ? 0 : cashbackIn(txs, account, cats, winFrom, payBy).reduce((s, x) => s + x.amount, 0);
+    const received = p.open ? 0 : cashbackIn(l, txs, account, cats, winFrom, payBy).reduce((s, x) => s + x.amount, 0);
     const row: CashbackPeriod = {
       from: p.from, close: p.close, open: p.open, spend,
       byRate: [...byRateMap.values()].filter((r) => r.spend !== 0).sort((x, y) => y.spend - x.spend),
@@ -577,7 +613,7 @@ export function points(l: Ledger, account: string, asOf: ISODate): PointsStatus 
   const expireBefore = (d: ISODate) => {
     for (const x of lots) if (x.left > 0 && x.expires && x.expires < d) { expired += x.left; x.left = 0; }
   };
-  const cashed = (periods.length ? cashbackIn(txs, account, cats, periods[0]!.from, asOf).sort((x, y) => (x.date < y.date ? -1 : 1)) : []).filter((r) => !from || r.date > from);
+  const cashed = (periods.length ? cashbackIn(l, txs, account, cats, periods[0]!.from, asOf).sort((x, y) => (x.date < y.date ? -1 : 1)) : []).filter((r) => !from || r.date > from);
   for (const r of cashed) {
     expireBefore(r.date);
     let left = r.amount;
@@ -751,7 +787,7 @@ function spentOn(l: Ledger, account: string, from: ISODate, to: ISODate): number
   let s = 0;
   for (const t of l.transactions) {
     if (t.void || t.date < from || t.date > to) continue;
-    const k = lineKind(t, account, cats);
+    const k = lineKind(l, t, account, cats);
     if (k?.kind === "purchase") s += k.amount;
     else if (k?.kind === "refund") s -= k.amount;
   }
@@ -796,7 +832,7 @@ function received(l: Ledger, account: string, from: ISODate, to: ISODate, cats: 
   let fees = 0;
   for (const t of l.transactions) {
     if (t.void || t.date < from || t.date > to) continue;
-    const k = lineKind(t, account, cats);
+    const k = lineKind(l, t, account, cats);
     if (k?.kind === "cashback") cb += k.amount;
     else if (k?.kind === "fee" && isAnnualFee(t)) fees += k.amount;
     else if (!k && t.card === account) for (const ln of t.lines) if (ln.category && topOf(ln.category) === "cashback") cb += -ln.amount;

@@ -166,6 +166,9 @@ first, then the code, then the category; a purchase with a code is never paid by
 `best_card` uses the code last seen at a shop and says when. Some statements print the code: `card_statement` offers those
 for the purchases it matched.
 
+Something bought on the card **for someone who pays you back** (booked to a loan, not a category) still counts towards cashback,
+the minimum and the fee waiver, as the bank sees it: give it a `merchant` (or `mcc`), which tells it from a cash advance.
+
 `cards` then gives, for the open statement, each rule's earnings against its cap, the **room** (how much more spending
 still earns cashback), the **last safe day** (statement date − `post_margin_days`), the statement date and its
 official **due date**, and the next statement's dates. A card purchase made after the last safe day **counts on the next
