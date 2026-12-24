@@ -67,6 +67,11 @@ describe("card purchases booked to a loan or an asset", () => {
     expect(spent(ledger(tx([acc("c", -1000), cat("food", 400), acc("wallet", 600)])))).toEqual({ dining: 400 });
   });
 
+  it("friends' shares paid back in cash count at a named shop; a bill paid from two accounts counts no more than before", () => {
+    expect(spent(ledger(tx([acc("c", -1000), cat("home", 250), acc("bank", 750)], { merchant: "Cinema" })))).toEqual({ other: 1000 });
+    expect(spent(ledger(tx([acc("c", -700), acc("bank", -300), cat("home", 1000)], { merchant: "Cinema" })))).toEqual({ other: 1000 });
+  });
+
   it("a refund takes it back; paying the card is still a payment", () => {
     const buy = tx([acc("c", -10000), acc("lent", 10000)], { merchant: "Shopee" });
     const l = ledger(buy, tx([acc("lent", -4000), acc("c", 4000)], { merchant: "Shopee" }), tx([acc("bank", -3000), acc("c", 3000)], { merchant: "Bank app" }));

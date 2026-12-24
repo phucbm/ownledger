@@ -483,8 +483,10 @@ export function cashback(l: Ledger, account: string, asOf: ISODate): CashbackPer
         rest -= sign * ln.amount;
         shop ??= ln.category;
       }
-      // the part booked to a loan or an asset: the bank saw one purchase, so it goes by the shop, or by the category beside it
-      const other = Math.min(rest, sign * boughtInto(l, x, account));
+      // the rest of a shop's debit, whatever it is booked to (a loan, an asset, friends' shares paid back in cash): the bank saw
+      // one purchase, so it goes by the shop, or by the category beside it. With no shop named, only loans and assets count.
+      const whole = k.kind === "purchase" && Boolean(x.merchant?.trim() || mccOf(x));
+      const other = whole ? rest : Math.min(rest, sign * boughtInto(l, x, account));
       if (other > 0) count(sign * other, shop);
     }
     // every rule shows in the open period, spent on or not, so its room is known

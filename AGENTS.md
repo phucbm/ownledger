@@ -66,6 +66,7 @@ word is in the transaction, then one listing its `mcc`, then its category. When 
 never pays by category. `in_store` is only a reminder: a transaction doesn't say whether it was online.
 A purchase booked to a loan given or an asset instead of a category (bought for someone who pays it back: card → `loan_given`)
 counts as card spending like any other when it has a `merchant` or `mcc`; without either it is money moved out of the card.
+A shared bill (one card line, your part on a category, the rest on a loan, cash or a bank account) with a `merchant` or `mcc` counts whole.
 (`per` is `statement` or `month`; rates are %; a rule's `rate: null` means not known yet).
 `from_name: [keys]` lists the keys read from codes in an import's wallet names (🗓️ statement day, 💸 due day, category emoji,
 🎉MM/YY anniversary, `1-5tr` spend band, `*1234`); a re-import updates only those, never a key the owner set.
