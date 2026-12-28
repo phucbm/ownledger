@@ -90,6 +90,18 @@ describe("statements", () => {
     expect(st[1]).toMatchObject({ close: "2026-02-20", due: "2026-03-05", closing: 1000000, paid: 400000, status: "partly", toPay: 600000 });
   });
 
+  it("cashback credited after the close counts towards the statement; a shop's refund doesn't", () => {
+    const L = ledger([
+      buy("2026-01-10", "plain", 2000000),
+      back("2026-01-18", "plain", 100000), // before the close: already in the balance
+      back("2026-01-25", "plain", 300000),
+      refund("2026-01-26", "plain", 50000),
+      pay("2026-01-28", "plain", 1600000),
+    ]);
+    expect(statements(L, "plain", "2026-01-27")[0]).toMatchObject({ closing: 1900000, paid: 300000, toPay: 1600000, status: "due" });
+    expect(statements(L, "plain", "2026-01-30")[0]).toMatchObject({ closing: 1900000, paid: 1900000, paidByDue: 1900000, toPay: 0, status: "paid" });
+  });
+
   it("agrees with the existing cards() on what's left to pay and the due date", () => {
     const L = ledger([buy("2026-01-10", "plain", 2000000), pay("2026-01-25", "plain", 500000)]);
     const old = cards(L, "2026-01-30").find((c) => c.account === "plain")!;

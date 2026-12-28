@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.3 (2026-12-28)
+
+- **Cashback pays a card statement too:** cashback credited to the card after the statement date now lowers what is left to
+  pay on that statement, as a payment does, so paying the bank's remaining amount shows it as paid. Before, the statement
+  stayed short by the cashback until its due date and was then flagged as not fully paid. A shop's refund doesn't count.
+  Nothing changes in the data.
+
 ## 2.10.2 (2026-12-24)
 
 - **Card purchases booked to a loan count** (#9): something bought on a card for someone who pays it back (card →

@@ -209,7 +209,7 @@ export interface Statement {
   bankDiff: number | null; // computed − bank
   due: ISODate | null;
   paidByDue: number;
-  paid: number; // paid after close so far (up to the next close or asOf)
+  paid: number; // payments and cashback credited after close so far (up to the next close or asOf)
   toPay: number;
   status: "none" | "paid" | "due" | "late" | "partly" | "unpaid" | "open";
 }
@@ -329,7 +329,8 @@ export function statements(l: Ledger, account: string, asOf: ISODate): Statement
       for (const x of txs) {
         if (x.date <= p.close || x.date > until) continue;
         const k = lineKind(l, x, account, cats);
-        if (k?.kind !== "payment") continue;
+        // cashback credited to the card after the close lowers what is left to pay, as a payment does
+        if (k?.kind !== "payment" && k?.kind !== "cashback") continue;
         s.paid += k.amount;
         if (s.due && x.date <= s.due) s.paidByDue += k.amount;
       }
