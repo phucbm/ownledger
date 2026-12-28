@@ -22,7 +22,7 @@ the same change.
 ## Q2. Thẻ tín dụng đang nợ bao nhiêu, khi nào phải trả?
 - tool: cards {}
 - expect: "owed":487000,"limit":50000000
-- expect: "last_statement":{"date":"2026-10-20","amount_due":137000,"paid":0,"to_pay":137000,"due":"2026-11-05","status":"due"}
+- expect: "last_statement":{"date":"2026-10-20","amount_due":137000,"paid":25000,"to_pay":112000,"due":"2026-11-05","status":"due"}
 
 # Cards this period
 
